@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/as-mnt/findbrokenlinks/actions/workflows/ci.yml/badge.svg)](https://github.com/as-mnt/findbrokenlinks/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/as-mnt/findbrokenlinks/blob/main/LICENSE)
 
 Async crawler that finds links on a website whose behavior in a browser would
 **not match user expectations**: 404s, network failures, redirects to weird
@@ -47,46 +47,54 @@ edits needed.
 - **Extensible**: new check = one file + `@register`. Same for report formats.
 - **CI-friendly**: exits non-zero if any `error`-severity finding; JUnit output
   slots into CI test reports (GitHub Actions, GitLab, Jenkins). SARIF is not yet
-  accepted by GitHub Code Scanning, see [CI integration](#ci-integration).
+  accepted by GitHub Code Scanning, see "CI integration" below.
 
 ## Installation
 
-Requires Python **3.11+**.
+Requires Python **3.11+**. Not on PyPI yet: the first release there will be
+1.0.0. Until then, install from GitHub:
+
+```bash
+pipx install git+https://github.com/as-mnt/findbrokenlinks   # CLI in its own venv
+# or
+pip install git+https://github.com/as-mnt/findbrokenlinks
+```
+
+From a clone, for development:
 
 ```bash
 git clone https://github.com/as-mnt/findbrokenlinks
 cd findbrokenlinks
-make install            # runtime only
+make install            # .venv/ with the package in editable mode
 # or
 make install-dev        # + pytest, ruff, mypy, starlette (for integration tests)
 ```
 
-This creates a `.venv/` and installs the package in editable mode. After
-`make install` you have `.venv/bin/findbrokenlinks` available.
+In a clone the command is `.venv/bin/findbrokenlinks`.
 
 ## Quick start
 
 ```bash
 # Crawl a site, internal pages + validate external links, TSV to stdout
-.venv/bin/findbrokenlinks https://example.com
+findbrokenlinks https://example.com
 
 # Single page mode, HTML report
-.venv/bin/findbrokenlinks https://example.com --mode page \
+findbrokenlinks https://example.com --mode page \
     --format html -o report.html
 
 # Streaming JSONL — findings appear in the file as soon as they are discovered
-.venv/bin/findbrokenlinks https://example.com --format jsonl -o report.jsonl &
+findbrokenlinks https://example.com --format jsonl -o report.jsonl &
 tail -f report.jsonl | jq .
 
 # Emit several formats at once
-.venv/bin/findbrokenlinks https://example.com \
+findbrokenlinks https://example.com \
     --format csv,json,html,markdown --output-dir reports/
 
 # Run as a Python module
 python -m findbrokenlinks https://example.com --mode internal
 ```
 
-Or via Makefile shortcuts (override `URL=…` on the command line):
+In a clone, via Makefile shortcuts (override `URL=…` on the command line):
 
 ```bash
 make run URL=https://example.com
@@ -290,16 +298,18 @@ the day-0 approved plan, kept as a baseline against which to read the change log
 make install-dev          # set up dev environment
 make check                # ← run before pushing: lint + typecheck + tests
                           #   (mirrors the GitHub Actions pipeline)
-make test                 # run all 106 tests (~7s)
+make test                 # run the test suite (~10s)
 make test-unit            # unit tests only (skip live-server integration)
 make test-integration     # only the live-server integration test
 make lint                 # ruff
 make typecheck            # mypy
-make clean                # nuke venv, caches, generated reports
+make package              # build sdist + wheel, twine check, smoke-test the
+                          #   wheel in a clean venv (mirrors CI job `package`)
+make clean                # nuke venv, caches, build artifacts, generated reports
 ```
 
-Tests run against a local Starlette server with known-broken routes — no
-network access required for CI.
+Tests run against a local Starlette server with known-broken routes and a
+static fixture site (`tests/fixtures/site/`) — no network access required for CI.
 
 ## CI integration
 
@@ -307,7 +317,7 @@ The CLI returns exit code `1` whenever an `error`-severity finding is present,
 so a basic GitHub Actions step is enough:
 
 ```yaml
-- run: pip install -e .
+- run: pip install git+https://github.com/as-mnt/findbrokenlinks
 - run: findbrokenlinks https://your-site.example --mode internal+external \
        --format junit -o link-check.xml
 - uses: mikepenz/action-junit-report@v4
@@ -324,12 +334,15 @@ Support is planned.
 
 ## Documentation
 
-- [`docs/task.md`](docs/task.md) — original problem statement and decisions
-- [`docs/plan.md`](docs/plan.md) — the implementation plan **as approved on day 0**
+- [`CHANGELOG.md`](https://github.com/as-mnt/findbrokenlinks/blob/main/CHANGELOG.md) — what changed, release by release
+- [`docs/task.md`](https://github.com/as-mnt/findbrokenlinks/blob/main/docs/task.md) — original problem statement and decisions
+- [`docs/plan.md`](https://github.com/as-mnt/findbrokenlinks/blob/main/docs/plan.md) — the implementation plan **as approved on day 0**
   (historical snapshot — see `docs/context.md` for what actually ships)
-- [`docs/context.md`](docs/context.md) — implementation snapshot, file layout,
+- [`docs/context.md`](https://github.com/as-mnt/findbrokenlinks/blob/main/docs/context.md) — implementation snapshot, file layout,
   how to extend each subsystem
+- [`docs/roadmap.md`](https://github.com/as-mnt/findbrokenlinks/blob/main/docs/roadmap.md) — plan for 1.0.0: PyPI package and
+  GitHub Action
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](https://github.com/as-mnt/findbrokenlinks/blob/main/LICENSE).
