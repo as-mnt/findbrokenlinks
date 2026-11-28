@@ -284,6 +284,38 @@ def live_server():
     thread.join(timeout=2)
 
 
+@pytest.fixture
+def serve_app():
+    """Start ASGI apps on free ports: ``base = serve_app(app)``. Stopped at teardown."""
+    import time
+    import urllib.error
+    import urllib.request
+
+    threads: list[_UvicornThread] = []
+
+    def start(app) -> str:
+        port = _free_port()
+        thread = _UvicornThread(app, port)
+        thread.start()
+        threads.append(thread)
+        base = f"http://127.0.0.1:{port}"
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            try:
+                with urllib.request.urlopen(base + "/", timeout=0.2):
+                    return base
+            except urllib.error.HTTPError:
+                return base  # any HTTP answer means the server is up
+            except Exception:
+                time.sleep(0.05)
+        raise RuntimeError("test server didn't start in time")
+
+    yield start
+    for thread in threads:
+        thread.server.should_exit = True
+        thread.join(timeout=2)
+
+
 # ----- static fixture site (tests/fixtures/site) ----- #
 
 FIXTURE_SITE = Path(__file__).parent / "fixtures" / "site"

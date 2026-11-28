@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 from findbrokenlinks.checks.base import CheckContext
@@ -267,3 +269,39 @@ def test_soft404_probe_no_match_distinct_body():
     ctx = _ctx(baselines={"example.com": baseline})
     target = _fetch(body="<html><body>Real content here, plenty of it</body></html>")
     assert Soft404ProbeCheck().evaluate(_link(), target, ctx) is None
+
+
+def test_soft404_probe_body_comparison_off():
+    """The crawler turns the body comparison off when the home page matches the
+    baseline; the redirect comparison stays."""
+    body = "<html><body><p>One page for every address</p></body></html>"
+    baseline = dataclasses.replace(
+        baseline_from_fetch(_fetch(url="https://example.com/__probe__", body=body, status=404)),
+        compare_body=False,
+    )
+    ctx = _ctx(baselines={"example.com": baseline})
+    same_body = _fetch(
+        url="https://example.com/foo", final_url="https://example.com/foo", body=body
+    )
+    assert Soft404ProbeCheck().evaluate(_link(), same_body, ctx) is None
+
+    redirect_baseline = dataclasses.replace(baseline, final_url="https://example.com/")
+    ctx = _ctx(baselines={"example.com": redirect_baseline})
+    redirected = _fetch(url="https://example.com/old", final_url="https://example.com/", body=body)
+    issue = Soft404ProbeCheck().evaluate(_link(), redirected, ctx)
+    assert issue is not None and issue.details["reason"] == "final_url_match"
+
+
+@pytest.mark.parametrize("home", ["https://example.com/", "https://example.com"])
+def test_soft404_probe_never_flags_the_home_page(home):
+    # "/" and unknown addresses both redirect to /en/: without the guard the link
+    # to the home page itself is a final_url_match.
+    body = "<html><body><p>Willkommen, welcome</p></body></html>"
+    baseline = baseline_from_fetch(
+        _fetch(url="https://example.com/__probe__", final_url="https://example.com/en/", body=body)
+    )
+    ctx = _ctx(baselines={"example.com": baseline})
+    target = _fetch(url=home, final_url="https://example.com/en/", body=body)
+    assert Soft404ProbeCheck().evaluate(_link(home), target, ctx) is None
+    other = _fetch(url="https://example.com/old", final_url="https://example.com/en/", body=body)
+    assert Soft404ProbeCheck().evaluate(_link(), other, ctx) is not None

@@ -82,6 +82,12 @@ The first public release will be 1.0.0, on PyPI and as a GitHub Action.
 
 ### Fixed
 
+- `SOFT_404_PROBE` no longer warns about pages of a host whose home page is the
+  same as its not-found page: example.com, or a single-page application, where
+  it warned on every page. It now compares bodies there no more and reports that
+  once, as an `info` finding on the home page; links redirected to the
+  not-found page are still flagged. The home page itself is never flagged. With
+  the check disabled, the probe sends no requests.
 - In `internal` and `internal+external` modes, a page reached through a redirect
   to another host is no longer parsed for links.
 - JavaScript, CSS and JSON responses are no longer parsed as HTML: string

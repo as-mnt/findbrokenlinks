@@ -16,6 +16,10 @@ class Baseline404:
     final_url: str
     text_len: int
     text_hash: str
+    # False when the host's home page has this same body: then the body tells a
+    # missing page from a real one in nothing, and only the redirect comparison
+    # is left (the crawler decides, see _ensure_probe).
+    compare_body: bool = True
 
 
 @dataclass

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
 
@@ -30,6 +31,45 @@ def baseline_from_fetch(fetch: FetchResult) -> Baseline404:
     )
 
 
+def body_matches(fetch: FetchResult, baseline: Baseline404) -> bool:
+    """Does a 2xx response have the same body as the host's not-found page?"""
+    if fetch.status is None or not 200 <= fetch.status < 300 or not fetch.body:
+        return False
+    if baseline.text_len == 0:
+        return False
+    text = normalize_html_text(fetch.body)
+    if not text:
+        return False
+    # Compare length within ±10% and hash equality.
+    diff = abs(len(text) - baseline.text_len)
+    rel = diff / max(baseline.text_len, 1)
+    cur_hash = hashlib.sha1(text.encode("utf-8")).hexdigest()
+    return rel <= 0.1 and cur_hash == baseline.text_hash
+
+
+def is_home(url: str) -> bool:
+    parts = urlsplit(url)
+    return parts.path in ("", "/") and not parts.query
+
+
+def content_comparison_off(host: str, baseline: Baseline404) -> Issue:
+    """The one info finding for a host whose home page is its not-found page."""
+    status = "no status" if baseline.status is None else f"HTTP {baseline.status}"
+    return Issue(
+        code=Soft404ProbeCheck.code,
+        severity="info",
+        message=(
+            f"The home page is the same as the not-found page ({status}), so pages on "
+            f"{host} are not compared with it by content"
+        ),
+        details={
+            "reason": "home_matches_baseline",
+            "baseline_url": baseline.final_url,
+            "baseline_status": baseline.status,
+        },
+    )
+
+
 @register
 class Soft404ProbeCheck(Check):
     """Compare a 2xx response to a known-404 baseline for the same host."""
@@ -42,8 +82,9 @@ class Soft404ProbeCheck(Check):
         "host."
     )
     help = (
-        "Fix the link or remove it. On a single-page application, which serves the same page "
-        "for every address, this fires everywhere: turn it off with --no-soft404-probe."
+        "Fix the link or remove it. When a host's home page is the same as its not-found "
+        "page, as on a single-page application, the check does not compare content there "
+        "and says so once, as info. Turn the check off with --no-soft404-probe."
     )
 
     def evaluate(self, link: LinkRef, fetch: FetchResult, ctx: CheckContext) -> Issue | None:
@@ -55,6 +96,11 @@ class Soft404ProbeCheck(Check):
         baseline = ctx.baselines.get(host)
         if baseline is None or baseline.text_len == 0:
             return None
+        # The home page is what the baseline is checked against, never a soft 404
+        # itself: on a site that sends both "/" and unknown addresses to /en/, the
+        # final_url rule below would flag every link to the home page.
+        if is_home(fetch.url):
+            return None
         # Final URL exactly matching baseline final_url is a strong signal (server redirects
         # unknown URLs to a generic page).
         if fetch.final_url == baseline.final_url and fetch.url != baseline.final_url:
@@ -64,14 +110,7 @@ class Soft404ProbeCheck(Check):
                 message=f"Response identical to baseline 404 endpoint ({baseline.final_url})",
                 details={"reason": "final_url_match", "baseline_url": baseline.final_url},
             )
-        text = normalize_html_text(fetch.body)
-        if not text:
-            return None
-        # Compare length within ±10% and hash equality.
-        diff = abs(len(text) - baseline.text_len)
-        rel = diff / max(baseline.text_len, 1)
-        cur_hash = hashlib.sha1(text.encode("utf-8")).hexdigest()
-        if rel <= 0.1 and cur_hash == baseline.text_hash:
+        if baseline.compare_body and body_matches(fetch, baseline):
             return Issue(
                 code=self.code,
                 severity=self.severity,

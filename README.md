@@ -173,23 +173,29 @@ Misc:
 | `REDIRECT_TO_HOME` | warning | redirect terminates at `/` (common soft-404 pattern) |
 | `REDIRECT_CHAIN` | warning | redirect chain length >= `--redirect-chain-threshold` |
 | `SOFT_404_PATTERN` | warning | 200 OK but page matches a "not found" regex |
-| `SOFT_404_PROBE` | warning | 200 OK but body matches the host's known 404 baseline |
+| `SOFT_404_PROBE` | warning / info | 200 OK but body matches the host's known 404 baseline, or the link redirects where a nonexistent URL does (warning). **Info**, once per host: the home page itself matches the baseline, so bodies are not compared there. |
 | `ANTIBOT_BLOCKED` | warning | 4xx/5xx response matches a known WAF / anti-bot signature (DataDome, PerimeterX, Cloudflare interstitial, Imperva, Akamai, generic "not a bot" / captcha text). Fires alongside `HTTP_ERROR` — disable one or the other to suit your triage. |
 
 The probe-based detector requests a random nonexistent URL per host at startup
 and remembers the response (status, normalized text, hash). Any 2xx response
-whose body matches the baseline is flagged.
+whose body matches the baseline is flagged, and so is a link that redirects to
+where the nonexistent URL ended up. The host's home page is never flagged.
+
+The probe also requests the home page (`/`). If it has the same body as the
+nonexistent URL, bodies on that host tell a missing page from a real one in
+nothing, so they are not compared: instead of a warning on every page you get
+one `info` finding on the home page that says so. The redirect comparison still
+works there.
 
 > **Single-page apps (SPAs).** A client-rendered app (Next.js, React Router,
 > etc.) typically serves the *same* `index.html` shell with `200 OK` for every
 > path — including the homepage and genuinely nonexistent URLs — and renders the
 > "not found" state in the browser via JavaScript. Since this crawler doesn't
-> execute JS, every page looks identical at the HTTP layer: `SOFT_404_PROBE`
-> fires on essentially everything (the homepage matches the 404 baseline because
-> the shell is byte-identical). That's an accurate signal that broken internal
-> links on such a host can't be detected by HTTP status alone. If you only want
-> the other checks, silence the probe with `--no-soft404-probe` (or
-> `make run-json URL=… FLAGS=--no-soft404-probe`).
+> execute JS, every page looks identical at the HTTP layer, and broken internal
+> links on such a host can't be detected by HTTP status alone. That is what the
+> one `info` finding above tells you. Sites like `example.com`, which serve the
+> same page with `404` for every unknown path, get the same finding.
+> `--no-soft404-probe` turns the probe off altogether (no requests).
 
 ## Output
 

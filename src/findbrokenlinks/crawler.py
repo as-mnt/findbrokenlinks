@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import logging
 import secrets
 from collections.abc import Callable, Iterable
@@ -12,7 +13,12 @@ import httpx
 from findbrokenlinks.checks import REGISTRY as CHECK_REGISTRY  # noqa: F401 — registry side effect
 from findbrokenlinks.checks.base import Check, CheckContext, active_checks
 from findbrokenlinks.checks.soft_404_pattern import load_patterns
-from findbrokenlinks.checks.soft_404_probe import baseline_from_fetch
+from findbrokenlinks.checks.soft_404_probe import (
+    Soft404ProbeCheck,
+    baseline_from_fetch,
+    body_matches,
+    content_comparison_off,
+)
 from findbrokenlinks.config import Config
 from findbrokenlinks.extractors.html import HTMLExtractor
 from findbrokenlinks.fetcher import Fetcher
@@ -157,6 +163,11 @@ class _CrawlState:
         self.on_finding = on_finding
         self.extractor = HTMLExtractor()
         self.checks: list[Check] = active_checks(ctx)
+        # The baseline-404 probe only feeds SOFT_404_PROBE: with the check off it
+        # makes no requests.
+        self.probe_wanted = config.soft404_probe_enabled and any(
+            c.code == Soft404ProbeCheck.code for c in self.checks
+        )
 
         self.queue: asyncio.Queue[tuple[str, bool, int]] = asyncio.Queue()
         self.enqueued: set[str] = set()
@@ -213,14 +224,17 @@ class _CrawlState:
                 issues.append(issue)
         if not issues:
             return
-        finding = Finding(link=link, fetch=fetch, issues=issues)
+        self.emit(Finding(link=link, fetch=fetch, issues=issues))
+
+    def emit(self, finding: Finding) -> None:
         self.findings.append(finding)
         if self.on_finding is not None:
             try:
                 self.on_finding(finding)
             except Exception as e:  # noqa: BLE001 — callback must not break the crawl
-                log.exception("on_finding callback failed for %s", link.url)
-                self.internal_errors.append(f"{link.url}: report write: {type(e).__name__}: {e}")
+                url = finding.link.url
+                log.exception("on_finding callback failed for %s", url)
+                self.internal_errors.append(f"{url}: report write: {type(e).__name__}: {e}")
 
 
 async def _worker(state: _CrawlState) -> None:
@@ -292,8 +306,15 @@ async def _process(state: _CrawlState, url: str, *, extract: bool, depth: int) -
 
 
 async def _ensure_probe(state: _CrawlState, url: str) -> None:
-    """Lazy per-host baseline-404 probe for the soft_404_probe check."""
-    if not state.config.soft404_probe_enabled:
+    """Lazy per-host baseline-404 probe for the soft_404_probe check.
+
+    Requests an address that cannot exist and, if it has a body, the host's home
+    page. A home page with the same body as the missing address means the body
+    tells nothing on this host (example.com; a single-page application): the
+    body comparison is turned off for it and one info finding says so, instead
+    of a warning on every page.
+    """
+    if not state.probe_wanted:
         return
     host = host_of(url)
     if not host or host in state.probed_hosts:
@@ -312,8 +333,21 @@ async def _ensure_probe(state: _CrawlState, url: str) -> None:
             probe = await state.fetcher.fetch(probe_url)
         except Exception:  # noqa: BLE001
             return
-        if probe.body:
-            state.ctx.baselines[host] = baseline_from_fetch(probe)
+        if not probe.body:
+            return
+        baseline = baseline_from_fetch(probe)
+        if baseline.text_len:
+            home_url = f"{parts.scheme}://{parts.netloc}/"
+            try:
+                home = await state.fetcher.fetch(home_url)
+            except Exception:  # noqa: BLE001
+                home = None
+            if home is not None and body_matches(home, baseline):
+                baseline = dataclasses.replace(baseline, compare_body=False)
+                link = LinkRef(url=home_url, source_page=home_url, anchor=None, tag="probe")
+                issue = content_comparison_off(host, baseline)
+                state.emit(Finding(link=link, fetch=home, issues=[issue]))
+        state.ctx.baselines[host] = baseline
 
 
 async def _seed_from_sitemap(state: _CrawlState, seed: str) -> None:

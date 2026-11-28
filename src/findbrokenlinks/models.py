@@ -17,7 +17,7 @@ class LinkRef:
     url: str
     source_page: str
     anchor: str | None
-    tag: str  # 'a' | 'img' | 'script' | 'link'
+    tag: str  # 'a' | 'img' | 'script' | 'link'; synthetic: 'seed', 'probe'
 
 
 @dataclass

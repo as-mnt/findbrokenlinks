@@ -1,0 +1,136 @@
+"""SOFT_404_PROBE end to end: the baseline probe, the home-page comparison and
+the one info finding that replaces a warning on every page."""
+
+from __future__ import annotations
+
+from urllib.parse import urlsplit
+
+import pytest
+from starlette.applications import Starlette
+from starlette.responses import HTMLResponse, RedirectResponse
+from starlette.routing import Route
+
+from findbrokenlinks.config import Config
+from findbrokenlinks.crawler import crawl
+from findbrokenlinks.models import Finding
+
+# example.com, checked with curl on 2026-11-28: "/" (200) and any missing path
+# (404) serve byte for byte the same page.
+ONE_PAGE = (
+    "<html><head><title>Example Domain</title></head><body><h1>Example Domain</h1>"
+    "<p>This domain is for use in documentation examples.</p>"
+    "<a href='/about'>about</a> <a href='/contact'>contact</a></body></html>"
+)
+HOME = (
+    "<html><head><title>Home</title></head><body><h1>Welcome</h1>"
+    "<a href='/ok'>ok</a> <a href='/old'>old</a> <a href='/fake'>fake</a></body></html>"
+)
+OK = "<html><body><h1>A real page</h1><p>With its own content.</p></body></html>"
+NOT_FOUND = "<html><body><h1>Not found</h1><p>Nothing lives at this address.</p></body></html>"
+
+
+def _app(handler, probes: list[str]) -> Starlette:
+    async def endpoint(request):
+        if request.url.path.startswith("/__fbl_probe_"):
+            probes.append(request.url.path)
+        return handler(request.url.path)
+
+    return Starlette(routes=[Route("/{path:path}", endpoint)])
+
+
+def example_com(path: str):
+    return HTMLResponse(ONE_PAGE, status_code=200 if path == "/" else 404)
+
+
+def single_page_app(path: str):
+    return HTMLResponse(ONE_PAGE)
+
+
+def redirect_home(path: str):
+    if path == "/":
+        return HTMLResponse(HOME)
+    if path == "/ok":
+        return HTMLResponse(OK)
+    return RedirectResponse("/", status_code=302)
+
+
+def ordinary(path: str):
+    if path == "/":
+        return HTMLResponse(HOME)
+    if path == "/ok":
+        return HTMLResponse(OK)
+    if path == "/fake":  # a 200 that is the not-found page: the probe's real catch
+        return HTMLResponse(NOT_FOUND)
+    return HTMLResponse(NOT_FOUND, status_code=404)
+
+
+async def _crawl(base: str, **overrides) -> list[Finding]:
+    config = Config(
+        start_url=base + "/",
+        mode="internal",
+        rate_limit_rps=0,
+        concurrency=2,
+        ignore_robots=True,
+        timeout_s=5.0,
+        **overrides,
+    )
+    return await crawl(config)
+
+
+def _probe_issues(findings: list[Finding]) -> list[tuple[str, str, str]]:
+    return [
+        (urlsplit(f.link.url).path, i.severity, i.details["reason"])
+        for f in findings
+        for i in f.issues
+        if i.code == "SOFT_404_PROBE"
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("handler", [example_com, single_page_app], ids=["example.com", "spa"])
+async def test_one_page_for_every_address_gives_one_info(serve_app, handler):
+    probes: list[str] = []
+    findings = await _crawl(serve_app(_app(handler, probes)))
+
+    # Was a warning on "/" (example.com) or on every page (SPA).
+    assert _probe_issues(findings) == [("/", "info", "home_matches_baseline")]
+    info = next(f for f in findings if f.link.tag == "probe")
+    assert "not compared with it by content" in info.issues[0].message
+    assert len(probes) == 1
+    if handler is example_com:  # the other checks are not affected
+        codes = {urlsplit(f.link.url).path: [i.code for i in f.issues] for f in findings}
+        assert codes["/about"] == ["HTTP_ERROR"]
+
+
+@pytest.mark.asyncio
+async def test_redirect_to_home_keeps_the_redirect_comparison(serve_app):
+    findings = await _crawl(serve_app(_app(redirect_home, [])))
+
+    issues = _probe_issues(findings)
+    # Missing addresses land on "/", so the home page is the not-found page...
+    assert ("/", "info", "home_matches_baseline") in issues
+    # ...but a link redirected there is still a soft 404, and "/" itself is not.
+    assert ("/old", "warning", "final_url_match") in issues
+    assert ("/fake", "warning", "final_url_match") in issues
+    assert len(issues) == 3
+
+
+@pytest.mark.asyncio
+async def test_ordinary_site_still_compares_bodies(serve_app):
+    findings = await _crawl(serve_app(_app(ordinary, [])))
+
+    assert _probe_issues(findings) == [("/fake", "warning", "body_match")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "overrides",
+    [{"disabled_checks": {"SOFT_404_PROBE"}}, {"soft404_probe_enabled": False}],
+    ids=["check-disabled", "no-soft404-probe"],
+)
+async def test_no_probe_requests_when_the_check_is_off(serve_app, overrides):
+    probes: list[str] = []
+    findings = await _crawl(serve_app(_app(example_com, probes)), **overrides)
+
+    assert probes == []
+    assert _probe_issues(findings) == []
