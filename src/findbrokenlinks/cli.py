@@ -53,8 +53,13 @@ def _csv_set(value: str | None) -> set[str]:
 
 
 def _host_from_url(url: str) -> str:
-    """Extract the hostname for use in output-path templates."""
-    host = (urlsplit(url).hostname or "host").lower()
+    """Extract the hostname for use in output-path templates. A URL urlsplit()
+    refuses ("http://[::1/") gives "host": the URL itself is reported by
+    argparse, with exit 2, and the GitHub Action calls this before argparse."""
+    try:
+        host = (urlsplit(url).hostname or "host").lower()
+    except ValueError:
+        host = "host"
     # Path separator would split a single template into a directory boundary
     # the user didn't ask for. Belt-and-braces — hostnames don't contain '/'.
     return host.replace("/", "_")
@@ -90,6 +95,13 @@ def _expand_template(
         raise UsageError(
             f"unknown placeholder in output path: {e}. "
             "Available: {host}, {date}, {time}, {ts}, {format}, {ext}"
+        ) from e
+    # "out/{" and "x}" (ValueError), "{0}" (IndexError), "{host.x}"
+    # (AttributeError), "{ts[0]}" (TypeError): str.format raises them all.
+    except (ValueError, IndexError, AttributeError, TypeError) as e:
+        raise UsageError(
+            f"invalid output path {template!r}: {e}. Placeholders: {{host}}, {{date}}, "
+            "{time}, {ts}, {format}, {ext}; write {{ and }} for a literal brace"
         ) from e
 
 
@@ -474,9 +486,12 @@ def main(argv: list[str] | None = None) -> int:
         _resolve_output_paths(config, args.url)
     except UsageError as e:
         parser.error(str(e))  # prints usage, exits with EXIT_USAGE
-
     try:
         _setup_logging(args.verbose, args.log_file)
+    except OSError as e:  # --log-file in a missing or read-only directory
+        parser.error(f"argument --log-file: cannot open {args.log_file}: {e.strerror}")
+
+    try:
         return _run(config, args.fail_on)
     except Exception as e:  # noqa: BLE001 — CI must tell a crash from broken links
         traceback.print_exc()

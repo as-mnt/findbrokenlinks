@@ -242,7 +242,8 @@ def _bool(name: str, value: str) -> bool:
 
 
 def _count(name: str, value: str) -> int:
-    if not value.isdigit():
+    # isdigit() alone takes "²" and other Unicode digits, which int() refuses.
+    if not (value.isascii() and value.isdigit()):
         raise InputError(f"{name}: expected a whole number >= 0, got {value!r}")
     return int(value)
 

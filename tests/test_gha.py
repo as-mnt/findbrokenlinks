@@ -164,8 +164,10 @@ def test_formats_are_added_to_the_required_ones():
         ("annotations", "1", "annotations: expected true or false"),
         ("max-annotations", "-1", "max-annotations: expected a whole number"),
         ("max-annotations", "ten", "max-annotations: expected a whole number"),
+        ("max-annotations", "²", "max-annotations: expected a whole number"),  # was exit 3
         ("args", "--user-agent 'unclosed", "args: No closing quotation"),
         ("output-dir", "reports/{user}", "output-dir: unknown placeholder"),
+        ("output-dir", "reports/{", "output-dir: invalid output path"),  # was exit 3
     ],
 )
 def test_bad_inputs(name, value, message):
@@ -421,6 +423,16 @@ def test_each_run_gets_its_own_default_directory(fixture_site, tmp_path):
     assert sorted(p.name for p in (base / "127.0.0.1-2").iterdir()) == [
         "grouped-json.json", "sarif.sarif", "summary.md"
     ]
+
+
+def test_unparseable_url_exits_2_not_3(tmp_path, capsys):
+    # The default report directory is named after the host, and urlsplit()
+    # raised on this URL before the CLI could refuse it.
+    env = _env(tmp_path, url="http://[::1/")
+    del env[gha.env_name("output-dir")]
+    code, outputs, _ = _run(env)
+    assert (code, outputs["exit-code"]) == (2, "2")
+    assert "invalid URL 'http://[::1/'" in capsys.readouterr().err
 
 
 def test_bad_port_exits_2_before_the_crawl(tmp_path, capsys):

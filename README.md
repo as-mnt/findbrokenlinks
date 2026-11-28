@@ -333,7 +333,7 @@ static fixture site (`tests/fixtures/site/`) — no network access required for 
 |---|---|
 | `0` | no finding at or above `--fail-on` (default `error`) |
 | `1` | at least one finding at or above `--fail-on` |
-| `2` | bad arguments: unknown option or format, a start URL that is not `http(s)://host…` or has a bad port, invalid `--patterns` file, … |
+| `2` | bad arguments: unknown option or format, a start URL that is not `http(s)://host…` or has a bad port, a malformed output path template, a `--log-file` that cannot be opened, invalid `--patterns` file, … |
 | `3` | the crawl failed or is incomplete (a crash, or a URL the crawler could not process); the report, if written, is partial |
 
 `3` takes precedence over `1`: an incomplete report can't vouch for the site.

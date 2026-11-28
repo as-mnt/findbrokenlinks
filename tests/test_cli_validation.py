@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from findbrokenlinks.cli import _config_from_args, build_parser
+from findbrokenlinks.cli import _config_from_args, build_parser, main
 
 
 def _expect_reject(argv: list[str], flag: str, capsys) -> None:
@@ -238,3 +238,26 @@ def test_default_user_agent_names_the_version_and_the_project():
     ua = build_parser().parse_args(["http://x/"]).user_agent
     assert ua == f"findbrokenlinks/{__version__} (+https://github.com/as-mnt/findbrokenlinks)"
     assert Config(start_url="http://x/").user_agent == ua
+
+
+# ---- bad input exits 2 from main(), not 1 or 3 ----
+
+@pytest.mark.parametrize(
+    "argv",
+    [["--output-dir", "out/{"], ["-o", "{0}.json"], ["-o", "{host.x}.json"]],
+    ids=["single-brace", "positional", "attribute"],
+)
+def test_malformed_output_template_exits_2(argv, tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        main(["http://127.0.0.1:9/", "--format", "json", *argv])
+    assert exc.value.code == 2
+    assert "invalid output path" in capsys.readouterr().err
+
+
+def test_log_file_that_cannot_be_opened_exits_2(tmp_path, capsys):
+    log_file = tmp_path / "no-such-dir" / "crawl.log"
+    with pytest.raises(SystemExit) as exc:
+        main(["http://127.0.0.1:9/", "--log-file", str(log_file)])
+    assert exc.value.code == 2  # was 3, "internal error"
+    assert f"argument --log-file: cannot open {log_file}" in capsys.readouterr().err

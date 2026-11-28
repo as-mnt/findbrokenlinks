@@ -34,6 +34,8 @@ def test_host_from_url_lowercases():
 
 def test_host_from_url_falls_back_for_unparseable():
     assert _host_from_url("not-a-url") == "host"
+    # urlsplit() raises here; the GitHub Action used to exit 3 on it.
+    assert _host_from_url("http://[::1/") == "host"
 
 
 # ---- _expand_template ----
@@ -55,6 +57,14 @@ def test_expand_returns_literal_when_no_placeholders():
 def test_expand_unknown_placeholder_is_a_usage_error():
     with pytest.raises(UsageError, match="unknown placeholder"):
         _expand_template("reports/{user}.csv", host="x", start=_FROZEN)
+
+
+@pytest.mark.parametrize("template", ["out/{", "out/{host}}", "{0}.json", "{host.x}", "{ts[0]}"])
+def test_expand_malformed_template_is_a_usage_error(template):
+    # Each used to escape as ValueError, IndexError, AttributeError or
+    # TypeError: a traceback and exit 1 from the CLI, exit 3 from the action.
+    with pytest.raises(UsageError, match="invalid output path"):
+        _expand_template(template, host="x", start=_FROZEN)
 
 
 def test_expand_format_and_ext_are_empty_string_when_not_supplied():
