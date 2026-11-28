@@ -352,6 +352,11 @@ push. После TestPyPI job `pypi` ждёт подтверждения вла�
 | `twine check --strict`, в `dist/` ровно sdist + wheel этой версии | на PyPI не перезалить |
 | `scripts/smoke-wheel.sh` на этом же wheel | загружается ровно проверенный файл (артефакт `dist`) |
 
+Проверить кандидата с TestPyPI — взять оттуда только сам wheel (зависимости с
+TestPyPI не брать: там их может выложить кто угодно), и прогнать smoke:
+`pip download --no-deps --only-binary :all: -i https://test.pypi.org/simple/ -d /tmp/rc
+findbrokenlinks==1.0.0rc1 && scripts/smoke-wheel.sh /tmp/rc`.
+
 Одна и та же версия на PyPI и TestPyPI второй раз не принимается: каждая репетиция —
 новый `rcN`. Для TestPyPI стоит `skip-existing`, чтобы перезапуск стабильного релиза
 (если упал более поздний job) прошёл мимо уже загруженной версии.
@@ -497,8 +502,9 @@ run-таргет, напр. `make run-json URL=https://site FLAGS=--insecure`).
 
 - **Релизный пайплайн, этап 2 roadmap** — `release.yml` + `scripts/release.py`
   (см. «Релизный процесс»). `scripts/` теперь тоже под ruff и mypy (Makefile и CI).
-  `release.yml` проверен `actionlint` (с shellcheck); живой прогон — на теге
-  `v1.0.0rc1` после настройки владельцем PyPI/TestPyPI и environments.
+  `release.yml` проверен `actionlint` (с shellcheck) и живым прогоном на теге
+  `v1.0.0rc1`: пакет на TestPyPI, на PyPI ничего, wheel совпадает с проверенным
+  артефактом. Ветки `pypi` / `github-release` / `major-tag` впервые пойдут на `v1.0.0`.
 
 ## Что осталось вне первой итерации
 

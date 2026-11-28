@@ -187,7 +187,8 @@ jobs:
             --notes-file "$RUNNER_TEMP/notes.md"
 
   major-tag:
-    name: move ${{ needs.verify.outputs.major_tag }}
+    # Static name: a skipped job shows its name unevaluated.
+    name: move major tag (vN)
     needs: [verify, github-release]
     if: needs.verify.outputs.major_tag != ''
     runs-on: ubuntu-latest

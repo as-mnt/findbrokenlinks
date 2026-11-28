@@ -221,7 +221,7 @@ pip install -i https://test.pypi.org/simple/ --extra-index-url https://pypi.org/
 Зависимости (httpx и прочие) берутся с настоящего PyPI: на TestPyPI их нет. Каждая
 следующая репетиция — новый `rcN`, потому что TestPyPI тоже не даёт перезалить версию.
 
-### Статус (2026-11-28): код готов, ждёт настройки владельцем и репетиции
+### Статус (2026-11-28): сделано, репетиция `v1.0.0rc1` прошла
 
 `release.yml` + `scripts/release.py` (26 тестов), процесс описан в `docs/context.md`,
 раздел «Релизный процесс». `actionlint` (с shellcheck) чистый. Живого прогона ещё не
@@ -248,10 +248,36 @@ pip install -i https://test.pypi.org/simple/ --extra-index-url https://pypi.org/
   `v*.*.*`, так что job из любой ветки ими не воспользуется. Смотреть:
   https://github.com/as-mnt/findbrokenlinks/settings/environments
 
-Осталось:
-1. `__version__ = "1.0.0rc1"`, коммит в `main`, push тега `v1.0.0rc1`.
-2. Проверка, описанная выше. Плюс в логе `verify` должно быть «environment 'pypi'
-   requires a reviewer».
+Репетиция: `b4adc42` (`__version__ = "1.0.0rc1"`), тег `v1.0.0rc1`,
+[прогон](https://github.com/as-mnt/findbrokenlinks/actions/runs/46108559458).
+- `verify`, `build` и `testpypi` зелёные; `pypi`, `github-release` и `major-tag`
+  пропущены, как и положено кандидату. В логе `verify` есть «environment 'pypi'
+  requires a reviewer»: токен job-а правила environment читает.
+- На TestPyPI есть `1.0.0rc1`, wheel и sdist. На PyPI пакета нет (404).
+- Wheel с TestPyPI побайтно совпадает с артефактом CI, прошедшим smoke (sha256
+  `ed9ce896…`). `scripts/smoke-wheel.sh` на скачанном wheel проходит: `--version`,
+  12 паттернов, ровно одна ошибка.
+- У wheel есть PEP 740 provenance: издатель GitHub `as-mnt/findbrokenlinks`,
+  `release.yml`.
+
+Проверка установки — не командой выше. С `-i test.pypi.org --extra-index-url pypi.org`
+pip берёт каждую зависимость из того индекса, где версия выше. На TestPyPI кто угодно
+может выложить `httpx` с завышенным номером, и его код выполнился бы при установке.
+Безопасный вариант: с TestPyPI взять только сам wheel, зависимости ставить с PyPI.
+
+```bash
+pip download --no-deps --only-binary :all: -i https://test.pypi.org/simple/ \
+    -d /tmp/rc findbrokenlinks==1.0.0rc1
+scripts/smoke-wheel.sh /tmp/rc
+```
+
+Что ещё не запускалось вживую: `pypi`, `github-release`, `major-tag`. Первый раз они
+выполнятся на `v1.0.0` (этап 6). Необратим там только `pypi`, и он ждёт подтверждения.
+Если после него упадёт `github-release` или `major-tag`, хватит перезапустить упавшие
+job-ы: загрузка на PyPI не повторяется.
+
+Мелочь, исправлена после прогона: имя пропущенного job-а показывалось невычисленным
+(`move ${{ … }}`), теперь оно статичное.
 
 ## Этап 3. Доработки CLI под CI (пара часов)
 
