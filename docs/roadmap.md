@@ -86,6 +86,13 @@ pipx install findbrokenlinks
 11. **Уровень аннотации — severity находки, а не порог `fail-on`.** С `fail-on: never`
     ошибка остаётся `::error`, хотя job зелёный: порог решает только код выхода.
 
+Принято 2026-11-28, по итогам этапа 5:
+
+12. **SARIF без `--sarif-anchor` — вариант A:** локации остаются URL-ами (первая
+    страница-источник и `relatedLocations`) для других потребителей SARIF. Code Scanning
+    такой файл отвергнет, README так и пишет. Вариант B (exit 2 без якоря) не выбран.
+13. **`help.markdown` в правилах до 1.0 не делаем:** есть `help.text` и `helpUri`.
+
 ## Этап 0. Спайк SARIF (≈30 мин)
 
 В отдельной ветке загрузить через `github/codeql-action/upload-sarif` текущий SARIF
@@ -470,14 +477,15 @@ ubuntu и macos: вызов с `fail-on: error` упал (`outcome: failure`, `e
   правил человекочитаемые `shortDescription`, `fullDescription`, `help`.
 - User-Agent по умолчанию — `findbrokenlinks/<версия> (+https://github.com/as-mnt/findbrokenlinks)`
   (решение 8).
-- Открытый вопрос: что делать без `--sarif-anchor` — оставить нынешний вид для прочих
-  потребителей SARIF или требовать флаг.
+- Открытый вопрос (решён, решение 12): что делать без `--sarif-anchor` — оставить
+  нынешний вид для прочих потребителей SARIF или требовать флаг.
 - Тесты: отпечаток не зависит от текста сообщения и от содержимого якоря; при
   группировке результатов не больше, чем различных целей.
 
-### Статус (2026-11-28): код готов, загрузка нового SARIF вживую не проверялась
+### Статус (2026-11-28): сделано
 
-`reporters/sarif_reporter.py` переписан, `--sarif-anchor`, вход action-а `sarif-anchor`,
+Коммиты `7144706` (User-Agent), `277b5fe` (SARIF). `reporters/sarif_reporter.py`
+переписан, `--sarif-anchor`, вход action-а `sarif-anchor`,
 новый `src/findbrokenlinks/targets.py`, `tests/test_sarif.py` (14 тестов), всего 307. Как
 устроено — `docs/context.md`, раздел «SARIF и GitHub Code Scanning». Проверено локально:
 `make check` зелёный, `actionlint` чистый. Мутации «сообщение в отпечатке», «якорь в
@@ -500,9 +508,7 @@ ubuntu и macos: вызов с `fail-on: error` упал (`outcome: failure`, `e
 - User-Agent по умолчанию (решение 8) сделан здесь же. Флаг для прежнего, негруппового
   SARIF (решение 5, «по желанию») не делался.
 
-Открытый вопрос «что без `--sarif-anchor`» пока решён вариантом, который ничего не
-ломает: локации остаются URL-ами (первая страница и `relatedLocations`) для других
-потребителей SARIF. Code Scanning такой файл отвергнет, README так и пишет.
+Открытый вопрос «что без `--sarif-anchor`» решён вариантом A (решение 12).
 
 Из документации Code Scanning (SARIF support, проверено 2026-11-28): `shortDescription`,
 `fullDescription` и `help.text` правила обязательны, описания — до 1024 символов;
@@ -513,11 +519,34 @@ ubuntu и macos: вызов с `fail-on: error` упал (`outcome: failure`, `e
 хешем `upload-sarif` пишет warning «found existing inconsistent fingerprint value» и
 оставляет наш хеш.
 
-Не проверено, нужна загрузка вживую:
-- что Code Scanning принимает новый SARIF (`logicalLocations` с `kind: url`,
-  `properties`, тексты правил) и как выглядит алерт;
-- что алерт держится между прогонами при новом отпечатке;
-- что будет, если файла якоря нет в репо.
+Самопроверка action-а на раннерах (`277b5fe`,
+[прогон](https://github.com/as-mnt/findbrokenlinks/actions/runs/46118326466)): на ubuntu и
+macos SARIF привязан к `.github/workflows/action.yml:1`, отпечаток одинаковый на обеих ОС.
+
+**Загрузка вживую** — спайк в ветке `spike/sarif-v2`. Фикстура краулилась через
+`uses: ./` (якорь по умолчанию — файл workflow) и CLI-ем с `--sarif-anchor
+docs/no-such-file.md`, оба SARIF загружены `upload-sarif@v4` в разные категории.
+[Прогон 1](https://github.com/as-mnt/findbrokenlinks/actions/runs/46118376362),
+[прогон 2](https://github.com/as-mnt/findbrokenlinks/actions/runs/46118502511):
+- **Новый SARIF принят.** Анализы `complete`, ошибок и предупреждений нет, по одному
+  результату, 7 правил, `tool: findbrokenlinks 1.0.0rc1`. Алерт: правило `HTTP_ERROR`,
+  severity `error`, заголовок «Link returns an HTTP error», полное описание, справка и
+  `help_uri` — из `title` / `description` / `help`. Локация `.github/workflows/…:1`,
+  сообщение `http://127.0.0.1:8000/missing.html: HTTP 404. Found on http://127.0.0.1:8000/.`
+- **Якорь на несуществующий файл тоже принят:** алерт с локацией
+  `docs/no-such-file.md:1`. `upload-sarif` в этом случае не пишет warning про отпечаток:
+  хешировать нечего. Для существующего якоря warning «found existing inconsistent
+  fingerprint value» есть, наш хеш остаётся.
+- **Алерт держится.** Прогон 2 поменял строку 1 workflow-файла (якорь) и добавил вторую
+  страницу со ссылкой на `missing.html`. Номера алертов те же (#16, #17), сообщение
+  обновилось на месте («Found on 2 pages, e.g. …»), новых алертов нет.
+
+Четыре анализа спайка удалены через API (`confirm_delete`), алерты #16 и #17 исчезли
+вместе с ними, ветка удалена. Других анализов в репо не было и нет. Прогоны в Actions
+остались, ссылки работают.
+
+Не проверено: как алерт на `якорь:1` выглядит в PR. По документации он виден в PR,
+только если строка попала в diff.
 
 ## Этап 6. Документация и 1.0.0 (час)
 
