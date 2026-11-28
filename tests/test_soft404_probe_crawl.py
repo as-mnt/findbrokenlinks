@@ -3,11 +3,12 @@ the one info finding that replaces a warning on every page."""
 
 from __future__ import annotations
 
+import asyncio
 from urllib.parse import urlsplit
 
 import pytest
 from starlette.applications import Starlette
-from starlette.responses import HTMLResponse, RedirectResponse
+from starlette.responses import HTMLResponse, RedirectResponse, Response
 from starlette.routing import Route
 
 from findbrokenlinks.config import Config
@@ -65,16 +66,15 @@ def ordinary(path: str):
 
 
 async def _crawl(base: str, **overrides) -> list[Finding]:
-    config = Config(
-        start_url=base + "/",
-        mode="internal",
-        rate_limit_rps=0,
-        concurrency=2,
-        ignore_robots=True,
-        timeout_s=5.0,
-        **overrides,
-    )
-    return await crawl(config)
+    settings = {
+        "start_url": base + "/",
+        "mode": "internal",
+        "rate_limit_rps": 0,
+        "concurrency": 2,
+        "ignore_robots": True,
+        "timeout_s": 5.0,
+    }
+    return await crawl(Config(**(settings | overrides)))
 
 
 def _probe_issues(findings: list[Finding]) -> list[tuple[str, str, str]]:
@@ -134,3 +134,36 @@ async def test_no_probe_requests_when_the_check_is_off(serve_app, overrides):
 
     assert probes == []
     assert _probe_issues(findings) == []
+
+
+@pytest.mark.asyncio
+async def test_workers_wait_for_the_baseline(serve_app):
+    # The seed and the sitemap's URLs are queued before the workers start. The
+    # host used to be marked as probed before the probe ran, so the other
+    # workers fetched and evaluated their URLs without a baseline meanwhile.
+    async def endpoint(request):
+        path = request.url.path
+        if path.startswith("/__fbl_probe_"):
+            await asyncio.sleep(0.5)  # a slow not-found page widens the window
+            return HTMLResponse(NOT_FOUND, status_code=404)
+        if path == "/sitemap.xml":
+            base = str(request.base_url).rstrip("/")
+            urls = "".join(f"<url><loc>{base}{p}</loc></url>" for p in ("/ok", "/fake"))
+            return Response(
+                f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>',
+                media_type="application/xml",
+            )
+        return ordinary(path)
+
+    base = serve_app(Starlette(routes=[Route("/{path:path}", endpoint)]))
+    findings = await _crawl(base, use_sitemap=True, concurrency=4)
+
+    # Both links to /fake: the sitemap's, evaluated as soon as /fake is fetched,
+    # and the home page's, evaluated when "/" is parsed after the probe.
+    flagged = {
+        f.link.tag
+        for f in findings
+        if urlsplit(f.link.url).path == "/fake"
+        and any(i.code == "SOFT_404_PROBE" for i in f.issues)
+    }
+    assert flagged == {"sitemap", "a"}

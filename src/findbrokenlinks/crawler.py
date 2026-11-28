@@ -325,29 +325,38 @@ async def _ensure_probe(state: _CrawlState, url: str) -> None:
     async with lock:
         if host in state.probed_hosts:
             return
-        state.probed_hosts.add(host)
-        parts = urlsplit(url)
-        probe_path = f"/__fbl_probe_{secrets.token_hex(8)}__"
-        probe_url = f"{parts.scheme}://{parts.netloc}{probe_path}"
         try:
-            probe = await state.fetcher.fetch(probe_url)
+            await _probe_host(state, host, url)
+        finally:
+            # Only now, not before the probe: a worker that gets a URL of this
+            # host meanwhile must wait on the lock for the baseline, not fetch
+            # and evaluate the URL without one.
+            state.probed_hosts.add(host)
+
+
+async def _probe_host(state: _CrawlState, host: str, url: str) -> None:
+    parts = urlsplit(url)
+    probe_path = f"/__fbl_probe_{secrets.token_hex(8)}__"
+    probe_url = f"{parts.scheme}://{parts.netloc}{probe_path}"
+    try:
+        probe = await state.fetcher.fetch(probe_url)
+    except Exception:  # noqa: BLE001
+        return
+    if not probe.body:
+        return
+    baseline = baseline_from_fetch(probe)
+    if baseline.text_len:
+        home_url = f"{parts.scheme}://{parts.netloc}/"
+        try:
+            home = await state.fetcher.fetch(home_url)
         except Exception:  # noqa: BLE001
-            return
-        if not probe.body:
-            return
-        baseline = baseline_from_fetch(probe)
-        if baseline.text_len:
-            home_url = f"{parts.scheme}://{parts.netloc}/"
-            try:
-                home = await state.fetcher.fetch(home_url)
-            except Exception:  # noqa: BLE001
-                home = None
-            if home is not None and body_matches(home, baseline):
-                baseline = dataclasses.replace(baseline, compare_body=False)
-                link = LinkRef(url=home_url, source_page=home_url, anchor=None, tag="probe")
-                issue = content_comparison_off(host, baseline)
-                state.emit(Finding(link=link, fetch=home, issues=[issue]))
-        state.ctx.baselines[host] = baseline
+            home = None
+        if home is not None and body_matches(home, baseline):
+            baseline = dataclasses.replace(baseline, compare_body=False)
+            link = LinkRef(url=home_url, source_page=home_url, anchor=None, tag="probe")
+            issue = content_comparison_off(host, baseline)
+            state.emit(Finding(link=link, fetch=home, issues=[issue]))
+    state.ctx.baselines[host] = baseline
 
 
 async def _seed_from_sitemap(state: _CrawlState, seed: str) -> None:
