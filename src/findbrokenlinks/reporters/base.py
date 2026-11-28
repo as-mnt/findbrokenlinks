@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import inspect
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, ClassVar, TextIO
 
@@ -57,7 +58,17 @@ def get_reporter(name: str, config: Config | None = None) -> Reporter:
     cls = REGISTRY.get(name)
     if cls is None:
         raise KeyError(f"Unknown format {name!r}. Available: {sorted(REGISTRY)}")
-    return cls(config)
+    # A plugin reporter may define __init__(self), as before reporters got the
+    # Config: it is created without one and gets .config afterwards.
+    try:
+        takes_config = bool(inspect.signature(cls).parameters)
+    except (TypeError, ValueError):  # no signature to read: pass it
+        takes_config = True
+    if takes_config:
+        return cls(config)
+    reporter = cls()
+    reporter.config = config
+    return reporter
 
 
 def _row_for(finding: Finding) -> dict[str, object]:

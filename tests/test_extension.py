@@ -39,3 +39,40 @@ def test_can_register_custom_check_and_use_it(monkeypatch):
     finally:
         REGISTRY.clear()
         REGISTRY.update(saved)
+
+
+def test_custom_reporter_with_its_own_init_gets_the_config(monkeypatch):
+    # get_reporter() passes the Config since 277b5fe. A reporter written with
+    # __init__(self), as before, failed with TypeError (exit 3); one written
+    # with __init__(self, config) must keep getting it.
+    from findbrokenlinks.reporters import base as reporters
+
+    monkeypatch.setattr(reporters, "REGISTRY", dict(reporters.REGISTRY))
+
+    @reporters.register
+    class NoArgs(reporters.Reporter):
+        name = "no-args"
+
+        def __init__(self):
+            super().__init__()
+            self.lines = []
+
+        def render(self, findings):
+            return ""
+
+    @reporters.register
+    class WithConfig(reporters.Reporter):
+        name = "with-config"
+
+        def __init__(self, config):
+            super().__init__(config)
+            self.seen = config
+
+        def render(self, findings):
+            return ""
+
+    config = Config(start_url="https://x/")
+    no_args = reporters.get_reporter("no-args", config)
+    with_config = reporters.get_reporter("with-config", config)
+    assert (no_args.config, no_args.lines) == (config, [])
+    assert (with_config.config, with_config.seen) == (config, config)

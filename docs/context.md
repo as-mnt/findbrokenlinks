@@ -265,7 +265,8 @@ class MyReporter(Reporter):
 `reporters/__init__.py` тоже auto-discoverit submodules — править его не нужно. CLI
 автоматически примет `--format myfmt`. Настройки запуска доступны как `self.config`
 (`Config`, или `None`, если репортер создан без него, как в тестах): так SARIF получает
-`--sarif-anchor`.
+`--sarif-anchor`. Свой `__init__` может принимать `config` или не принимать ничего:
+`get_reporter` смотрит на сигнатуру и во втором случае присваивает `config` после создания.
 
 ### Стриминговый репортер (опционально)
 
