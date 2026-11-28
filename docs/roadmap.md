@@ -160,6 +160,32 @@ http/https и первый anchor;
 **Проверка:** `make check` зелёный; wheel из `dist/` ставится в пустой venv, и краул
 фикстуры находит ровно одну ошибку.
 
+### Статус (2026-11-28): сделано
+
+Коммиты `589ae78` (метаданные, `--version`), `7f80a63` (фикстура), `3b39bb6` (job
+`package`, `make package`, actions на Node 24), `6471b5a` (CHANGELOG), `f7a048a`
+(README). Проверка выполнена:
+- `make check` зелёный, 141 тест;
+- job `package` в CI зелёный: twine `PASSED`, `findbrokenlinks 0.1.0`, 12 паттернов,
+  ровно одна ошибка;
+- wheel, из которого вырезан `builtin.yaml`, smoke-проверку не проходит (проверено
+  локально).
+
+Ветка `spike/sarif` и её 19 анализов в Code Scanning удалены. Прогоны в Actions
+остались, ссылки из этапа 0 работают.
+
+Что пошло не по плану:
+- **Установка через PyPI и бейдж PyPI перенесены на этап 6.** До публикации они вели бы
+  в никуда. Сейчас README ставит пакет через `pipx`/`pip install git+https://…` и
+  прямо говорит, что на PyPI его ещё нет.
+- **Встроенные паттерны проверяются отдельно.** `load_patterns()` молча пропускает
+  отсутствующий `builtin.yaml`, поэтому краул фикстуры его пропажу не заметил бы.
+  `scripts/smoke-wheel.sh` проверяет загрузку паттернов явно.
+- **Не исправлено.** Тот же `continue` молча игнорирует несуществующий путь в
+  `--patterns`: опечатка в имени файла не даёт ни ошибки, ни предупреждения.
+- **Попутно исправлено.** Пример CI в README делал `pip install -e .`, а в чужом
+  workflow это ставит репо пользователя, а не findbrokenlinks.
+
 ## Этап 2. Релизный пайплайн и репетиция на TestPyPI (пара часов)
 
 `.github/workflows/release.yml` на push тега `v*.*.*`. Тег кандидата (`v1.0.0rc1`,
@@ -292,6 +318,9 @@ Composite action в корне репо (`action.yml`) плюс модуль `fi
      `python -m http.server` в фоне, затем `uses:` на `http://localhost:8000` — основной
      сценарий;
   3. загрузка SARIF в Code Scanning с нужными `permissions`.
+- README, установка: `pipx install findbrokenlinks` / `pip install findbrokenlinks`
+  вместо `git+https://…`, бейдж PyPI, пример CI — тоже с PyPI (перенесено с этапа 1).
+- `CHANGELOG.md`: `[Unreleased]` → `[1.0.0] - <дата>`, ссылки сравнения от тега.
 - `docs/context.md`: дописать про `gha`, коды выхода и релизный процесс.
 - Тег `v1.0.0` → TestPyPI → PyPI (после ручного подтверждения) → GitHub Release → `v1`.
 

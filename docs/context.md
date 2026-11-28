@@ -31,9 +31,14 @@
   warning. `--insecure` / `-k` отключает верификацию полностью
 - ✅ Plugin auto-discovery: новый check/reporter = файл с `@register`, `__init__.py` править не нужно
 - ✅ Makefile с целями для setup / test / lint / типовых запусков (`run-jsonl`, `run-grouped`,
-  `check` = CI gate)
-- ✅ 138 тестов (юнит + интеграционные на локальном Starlette), все зелёные
-- ✅ GitHub Actions CI: Python 3.11/3.12/3.13 + ruff + **blocking** mypy
+  `check` = CI gate, `package` = проверка wheel)
+- ✅ 141 тест (юнит + интеграционные на локальном Starlette и на статической фикстуре
+  `tests/fixtures/site/`), все зелёные
+- ✅ GitHub Actions CI: Python 3.11/3.12/3.13 + ruff + **blocking** mypy + job `package`
+  (build → `twine check --strict` → wheel в чистом venv → smoke-краул фикстуры)
+- ✅ Пакет готов к PyPI (этап 1 `docs/roadmap.md`): версия в одном месте
+  (`__version__`, pyproject читает её динамически), `--version`, PEP 639-лицензия,
+  URL-ы проекта, `CHANGELOG.md`. На PyPI ещё не опубликован — первым будет 1.0.0
 - ✅ Опубликовано: https://github.com/as-mnt/findbrokenlinks
 
 Размер кода: ~4080 LOC по `src/findbrokenlinks` + `tests/`.
@@ -42,17 +47,22 @@
 
 ```
 findbrokenlinks/
-├── .github/workflows/ci.yml            # GitHub Actions: тесты + lint
+├── .github/workflows/ci.yml            # GitHub Actions: тесты + lint + package
 ├── .gitignore
+├── CHANGELOG.md                        # Keep a Changelog; [Unreleased] станет [1.0.0]
 ├── LICENSE                             # MIT
-├── Makefile                            # setup / test / run-* / clean
-├── README.md
-├── pyproject.toml
+├── Makefile                            # setup / test / check / package / run-* / clean
+├── README.md                           # он же long description на PyPI: только абсолютные ссылки
+├── pyproject.toml                      # version динамически из __version__
 ├── docs/
 │   ├── task.md                         # исходная задача и Q&A
 │   ├── plan.md                         # одобренный план — день 0, snapshot (не актуален)
+│   ├── roadmap.md                      # план 1.0.0: PyPI + GitHub Action, этапы 0–6
 │   └── context.md                      # этот файл
+├── scripts/
+│   └── smoke-wheel.sh                  # wheel → чистый venv → --version, паттерны, краул фикстуры
 ├── src/findbrokenlinks/
+│   ├── __init__.py                     # __version__ — единственный источник версии
 │   ├── __main__.py                     # python -m findbrokenlinks
 │   ├── cli.py                          # argparse + Config + batch/streaming пути
 │   ├── config.py                       # dataclass Config
@@ -87,7 +97,10 @@ findbrokenlinks/
 │   │   └── grouped_json_reporter.py    # batch — агрегирует findings по final_url
 │   └── patterns/builtin.yaml           # 12 soft-404 паттернов (RU/EN, WP/Drupal/Bitrix/…)
 └── tests/
-    ├── conftest.py                     # Starlette fake-server (uvicorn в потоке)
+    ├── conftest.py                     # Starlette fake-server (uvicorn в потоке) + fixture_site
+    ├── fixtures/
+    │   ├── README.md                   # контракт: ровно одна битая ссылка
+    │   └── site/                       # index.html → about.html, logo.png, missing.html (404)
     ├── test_scope.py
     ├── test_extractor.py
     ├── test_checks.py
@@ -105,6 +118,11 @@ findbrokenlinks/
     ├── test_antibot.py                 # детектор WAF-блокировок и login-walls
     ├── test_grouped_reporter.py        # grouped-json: aggregation/sort/sample-cap
     ├── test_content_type_guard.py      # не парсим JS/CSS как HTML
+    ├── test_fetcher_ssl_chain_fallback.py  # неполная цепочка: ретрай без верификации
+    ├── test_output_templates.py        # {host}/{date}/… в -o и --output-dir
+    ├── test_sitemap.py                 # sitemap через Fetcher, его URL дают findings
+    ├── test_version.py                 # --version == __version__ == metadata
+    ├── test_fixture_site.py            # краул tests/fixtures/site → ровно одна ошибка
     └── test_crawler_integration.py     # end-to-end по локальному серверу
 ```
 
@@ -296,6 +314,7 @@ Output:
 Misc:
   -v / --verbose
   --log-file PATH
+  --version                      напечатать "findbrokenlinks X.Y.Z" и выйти
 ```
 
 Exit code: `1` если есть `error`-уровня находки, иначе `0` — удобно для CI.
@@ -309,6 +328,7 @@ Exit code: `1` если есть `error`-уровня находки, иначе
 | `make test` / `test-unit` / `test-integration` | Тесты |
 | `make lint` / `typecheck` | ruff / mypy |
 | `make check` | **lint + typecheck + test одной командой** — повторяет CI-пайплайн локально, запускать перед `git push` |
+| `make package` | То же, что CI-job `package`: sdist + wheel в `dist/`, `twine check --strict`, `scripts/smoke-wheel.sh` (нужна сеть) |
 | `make run URL=…` | Дефолтный обход |
 | `make run-page URL=…` | Только одна страница |
 | `make run-internal URL=…` | Только внутренние |
@@ -319,7 +339,7 @@ Exit code: `1` если есть `error`-уровня находки, иначе
 | `make run-grouped URL=…` | Сгруппированный по `final_url` JSON — компактный отчёт для больших сайтов |
 | `make run-multi URL=…` | csv/json/html/markdown одновременно |
 | `make smoke` | Быстрая проверка example.com |
-| `make clean` | Снести venv, кеши, отчёты |
+| `make clean` | Снести venv, кеши, `build/`, `dist/`, отчёты |
 
 Override-переменные: `URL=…`, `RATE=…`, `OUT_DIR=…`, `FLAGS=…` (доп. флаги в любой
 run-таргет, напр. `make run-json URL=https://site FLAGS=--insecure`).
@@ -414,6 +434,21 @@ run-таргет, напр. `make run-json URL=https://site FLAGS=--insecure`).
   не покрывает. Makefile получил `FLAGS=…` для проброса. Тесты:
   `tests/test_fetcher_ssl_chain_fallback.py` (4), warning-кейс в `test_checks.py`,
   проброс флага в `test_cli_validation.py`.
+
+- **Пакет для PyPI, этап 1 roadmap** (`589ae78`, `7f80a63`, `3b39bb6`, `6471b5a`,
+  `f7a048a`). Версия была записана дважды (pyproject и `__init__.py`) — теперь
+  `dynamic = ["version"]` из `__version__`, плюс `--version` и тест, что
+  `--version` == `__version__` == metadata установленного пакета. PEP 639-лицензия
+  (`setuptools>=77`), URL-ы, classifiers; мёртвые `templates/*.j2` убраны из
+  `package-data`. Фикстура `tests/fixtures/site/` с ровно одной битой ссылкой
+  (`about.html` ссылается домой через `./`: явный `index.html` задваивает находки,
+  потому что `/` и `/index.html` обходятся как разные страницы). CI-job `package` и
+  `make package`: wheel ставится в чистый venv вне дерева исходников, проверяются
+  `--version`, загрузка встроенных паттернов (отдельно, потому что `load_patterns()`
+  молча пропускает отсутствующий `builtin.yaml`) и краул фикстуры. Actions подняты до
+  `checkout@v7` / `setup-python@v7` (Node 24). README: абсолютные ссылки (он же
+  страница PyPI), установка через `pipx`/`pip` из GitHub до выхода на PyPI, пример CI
+  больше не делает `pip install -e .` в чужом репо. `CHANGELOG.md`.
 
 ## Что осталось вне первой итерации
 
