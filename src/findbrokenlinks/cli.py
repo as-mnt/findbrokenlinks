@@ -185,11 +185,23 @@ def _http_url(value: str) -> str:
 def _repo_path(value: str) -> str:
     """--sarif-anchor: a file of the repository, as a POSIX path relative to its
     root. Code Scanning resolves it against the checkout; a URL or an absolute
-    path would not name a repository file."""
+    path would not name a repository file, nor "." or a path ending in "/"
+    (directories), nor one with "\\": SARIF URIs use "/"."""
     path = PurePosixPath(value)
-    if not value or "://" in value or path.is_absolute() or ".." in path.parts:
+    if (
+        not value
+        or "://" in value
+        or path.is_absolute()
+        or ".." in path.parts
+        or not path.parts  # ".", "./"
+        or value.endswith("/")
+    ):
         raise argparse.ArgumentTypeError(
             f"expected a file path relative to the repository root, got {value!r}"
+        )
+    if "\\" in value:
+        raise argparse.ArgumentTypeError(
+            f"expected a file path with '/' between its parts, got {value!r}"
         )
     return str(path)
 

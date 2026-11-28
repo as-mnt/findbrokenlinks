@@ -221,9 +221,19 @@ def test_url_accepts_http_and_https(good):
 
 # ---- --sarif-anchor ----
 
-@pytest.mark.parametrize("bad", ["/abs/mkdocs.yml", "https://site.test/x", "../outside.yml", ""])
+@pytest.mark.parametrize(
+    "bad",
+    ["/abs/mkdocs.yml", "https://site.test/x", "../outside.yml", "", ".", "./", "docs/"],
+)
 def test_sarif_anchor_must_be_a_relative_repository_path(bad, capsys):
     _expect_reject(["http://x/", "--sarif-anchor", bad], "--sarif-anchor", capsys)
+    _expect_reject(["http://x/", "--sarif-anchor", bad], "expected a file path relative", capsys)
+
+
+def test_sarif_anchor_uses_forward_slashes(capsys):
+    _expect_reject(
+        ["http://x/", "--sarif-anchor", "docs\\mkdocs.yml"], "with '/' between its parts", capsys
+    )
 
 
 def test_sarif_anchor_is_normalized_and_reaches_the_config():
