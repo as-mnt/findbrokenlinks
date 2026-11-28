@@ -127,7 +127,7 @@ Network:
   --max-redirects N              default: 10
   --max-body-bytes N             default: 1048576 (1 MB) — cap on text bodies;
                                  non-text responses are never downloaded
-  --user-agent UA
+  --user-agent UA                default: findbrokenlinks/<version> (+https://github.com/as-mnt/findbrokenlinks)
   --ignore-robots
   --insecure, -k                 disable TLS certificate verification (like curl -k).
                                  NOTE: an incomplete chain (server missing its

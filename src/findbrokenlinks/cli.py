@@ -15,7 +15,7 @@ import yaml
 
 from findbrokenlinks import __version__
 from findbrokenlinks.checks.soft_404_pattern import load_patterns
-from findbrokenlinks.config import Config
+from findbrokenlinks.config import DEFAULT_USER_AGENT, Config
 from findbrokenlinks.crawler import crawl
 from findbrokenlinks.models import SEVERITY_RANK, Finding
 from findbrokenlinks.reporters import REGISTRY as REPORTER_REGISTRY  # noqa: F401 — side effects
@@ -250,8 +250,7 @@ def build_parser() -> argparse.ArgumentParser:
         "Non-text responses are never downloaded.",
     )
     g.add_argument(
-        "--user-agent",
-        default="findbrokenlinks/0.1 (+https://example.local)",
+        "--user-agent", default=DEFAULT_USER_AGENT, help=f"default: {DEFAULT_USER_AGENT}"
     )
     g.add_argument("--ignore-robots", action="store_true")
     g.add_argument(

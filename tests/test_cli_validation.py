@@ -201,3 +201,14 @@ def test_url_must_be_http_with_a_host(bad, message, capsys):
 )
 def test_url_accepts_http_and_https(good):
     assert build_parser().parse_args([good]).url == good
+
+
+# ---- defaults ----
+
+def test_default_user_agent_names_the_version_and_the_project():
+    from findbrokenlinks import __version__
+    from findbrokenlinks.config import Config
+
+    ua = build_parser().parse_args(["http://x/"]).user_agent
+    assert ua == f"findbrokenlinks/{__version__} (+https://github.com/as-mnt/findbrokenlinks)"
+    assert Config(start_url="http://x/").user_agent == ua

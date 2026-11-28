@@ -302,7 +302,7 @@ Network:
   --max-redirects N              default: 10
   --max-body-bytes N             default: 1048576 (1 MB) — cap на текстовые тела;
                                  бинарные ответы (PDF, изображения, архивы) не качаются вовсе
-  --user-agent UA
+  --user-agent UA                default: findbrokenlinks/<версия> (+https://github.com/as-mnt/findbrokenlinks)
   --ignore-robots
   --insecure, -k                 отключить проверку TLS-сертификата (как curl -k).
                                  По умолчанию неполная цепочка (нет intermediate CA)

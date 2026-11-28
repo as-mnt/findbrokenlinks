@@ -47,6 +47,8 @@ The first public release will be 1.0.0, on PyPI and as a GitHub Action.
 
 ### Changed
 
+- The default `User-Agent` is `findbrokenlinks/<version>
+  (+https://github.com/as-mnt/findbrokenlinks)` instead of a placeholder.
 - Responses are streamed. Binary bodies (PDF, archives, images) are not
   downloaded; text bodies are capped by `--max-body-bytes` (default 1 MB).
 - Requests send `Accept` and `Accept-Language` next to the `User-Agent`, which

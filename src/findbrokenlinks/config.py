@@ -4,6 +4,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
+from findbrokenlinks import __version__
+
+PROJECT_URL = "https://github.com/as-mnt/findbrokenlinks"
+# Identifies the crawler honestly in the logs of the sites it checks, with a
+# way to find out what it is.
+DEFAULT_USER_AGENT = f"findbrokenlinks/{__version__} (+{PROJECT_URL})"
+
 ScopeMode = Literal["page", "internal", "internal+external"]
 
 
@@ -19,7 +26,7 @@ class Config:
     timeout_s: float = 15.0
     max_redirects: int = 10
     max_body_bytes: int = 1_048_576  # 1 MB; only applies to text bodies
-    user_agent: str = "findbrokenlinks/0.1 (+https://example.local)"
+    user_agent: str = DEFAULT_USER_AGENT
     ignore_robots: bool = False
     use_sitemap: bool = False
     # Disable TLS certificate verification (httpx verify=False). Opt-in escape
