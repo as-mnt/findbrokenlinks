@@ -443,13 +443,20 @@ def render_summary(
 # ---------- annotations ----------
 
 
-def annotation_commands(report: Report, *, limit: int, report_dir: Path) -> list[str]:
+def annotation_commands(
+    report: Report,
+    *,
+    limit: int,
+    report_dir: Path,
+    printed: Mapping[str, int] | None = None,
+) -> list[str]:
     """::error / ::warning for the top `limit` targets, most severe first, at
     most GITHUB_ANNOTATIONS_PER_LEVEL of each level, and a ::notice that names
-    how many were left out."""
+    how many were left out. `printed`: annotations of each level the action has
+    already printed in this step; they count against GitHub's limit too."""
     groups = [g for g in report.groups if g["severity"] in ("error", "warning")]
     chosen: list[dict[str, Any]] = []
-    per_level: Counter[str] = Counter()
+    per_level: Counter[str] = Counter(printed or {})
     for g in groups:
         if len(chosen) == limit:
             break
@@ -505,13 +512,16 @@ def _crawl(argv: list[str]) -> int:
         return e.code if isinstance(e.code, int) and e.code != 0 else cli.EXIT_USAGE
 
 
-def _write_summary_file(report_dir: Path, summary: str, out: TextIO) -> Path | None:
+def _write_summary_file(
+    report_dir: Path, summary: str, out: TextIO, printed: Counter[str]
+) -> Path | None:
     path = report_dir / SUMMARY_FILE
     try:
         report_dir.mkdir(parents=True, exist_ok=True)
         path.write_text(summary, encoding="utf-8")
     except OSError as e:
         print(workflow_command("warning", f"findbrokenlinks: cannot write {path}: {e}"), file=out)
+        printed["warning"] += 1
         return None
     return path
 
@@ -523,7 +533,11 @@ def _run(env: Mapping[str, str], out: TextIO) -> int:
         print(workflow_command("error", f"findbrokenlinks: {e}"), file=out)
         return cli.EXIT_USAGE
 
+    # The action's own annotations in this step: GitHub's per-step limit counts
+    # them along with the targets' (annotation_commands).
+    printed: Counter[str] = Counter()
     if inputs.sarif_anchor is None and env.get("GITHUB_ACTIONS") == "true":
+        printed["warning"] += 1
         print(
             workflow_command(
                 "warning",
@@ -568,7 +582,7 @@ def _run(env: Mapping[str, str], out: TextIO) -> int:
         report_dir=report_dir,
         files=files,
     )
-    summary_file = _write_summary_file(report_dir, summary, out)
+    summary_file = _write_summary_file(report_dir, summary, out, printed)
     if summary_file is not None:
         set_output(env, "summary-file", str(summary_file))
     step_summary = env.get("GITHUB_STEP_SUMMARY")
@@ -578,7 +592,7 @@ def _run(env: Mapping[str, str], out: TextIO) -> int:
 
     if inputs.annotations and report is not None:
         commands = annotation_commands(
-            report, limit=inputs.max_annotations, report_dir=report_dir
+            report, limit=inputs.max_annotations, report_dir=report_dir, printed=printed
         )
         for command in commands:
             print(command, file=out)

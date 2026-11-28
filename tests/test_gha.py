@@ -591,6 +591,30 @@ def test_annotations_stay_within_githubs_limit_per_level():
     assert "GitHub keeps 10 errors and 10 warnings per step" in commands[-1]
 
 
+def test_the_actions_own_warnings_count_against_the_limit(tmp_path, monkeypatch):
+    # Without a workflow file to anchor the SARIF to, the action prints its own
+    # ::warning first. With 10 target warnings after it GitHub dropped one
+    # silently, and the notice said one target less was left out.
+    findings = [
+        _finding(f"https://site.test/w{i:02}", issues=(("REDIRECT_CHAIN", "warning"),))
+        for i in range(12)
+    ]
+
+    async def fake_crawl(config, on_finding=None, internal_errors=None):
+        return findings
+
+    monkeypatch.setattr(cli, "crawl", fake_crawl)
+    env = _env(tmp_path, url="https://site.test/", max_annotations="30") | {
+        "GITHUB_ACTIONS": "true"
+    }
+    _, _, stdout = _run(env)
+
+    warnings = [line for line in stdout.splitlines() if line.startswith("::warning")]
+    assert len(warnings) == 10
+    assert "cannot tell this workflow's file" in warnings[0]
+    assert "3 more targets with errors or warnings not annotated" in stdout
+
+
 def test_annotations_by_severity_and_none_at_zero():
     findings = [
         _finding("https://site.test/e"),
