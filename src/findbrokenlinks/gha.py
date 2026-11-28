@@ -120,9 +120,13 @@ class Inputs:
 
     def argv(self) -> list[str]:
         # The URL goes after `--`, so a value like `-v` can't pass for an
-        # option. The CLI expands {placeholders} in --output-dir once more;
-        # doubled braces make it give back the path expanded here.
-        output_dir = str(self.output_dir).replace("{", "{{").replace("}", "}}")
+        # option. The CLI expands {placeholders} in --output-dir once more, but
+        # only a path with "{" (cli._expand_template): then doubled braces make
+        # it give back the path expanded here. A path with only "}" is taken
+        # as it is, so doubling would send the reports to "out}}".
+        output_dir = str(self.output_dir)
+        if "{" in output_dir:
+            output_dir = output_dir.replace("{", "{{").replace("}", "}}")
         return [
             "--mode", self.mode,
             "--fail-on", self.fail_on,

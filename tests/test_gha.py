@@ -358,6 +358,19 @@ def test_output_dir_braces_survive_the_cli(fixture_site, tmp_path):
     assert (tmp_path / "127.0.0.1" / "{literal}" / "grouped-json.json").is_file()
 
 
+@pytest.mark.parametrize("name", ["out}", "a}b}"])
+def test_output_dir_with_a_closing_brace_only(fixture_site, tmp_path, name):
+    # The CLI takes a path without "{" literally; doubling its "}" sent the
+    # reports to "out}}", while the action read the empty "out}".
+    report_dir = tmp_path / name
+    env = _env(tmp_path, url=fixture_site, args="--rate-limit 0")
+    env[gha.env_name("output-dir")] = str(report_dir)
+    code, outputs, _ = _run(env)
+    assert code == 1
+    assert (report_dir / "grouped-json.json").is_file()
+    assert (outputs["report-dir"], outputs["errors"]) == (str(report_dir), "1")
+
+
 def test_bug_while_processing_a_url_exits_3_with_a_partial_report(
     fixture_site, tmp_path, monkeypatch
 ):
