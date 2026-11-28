@@ -179,7 +179,8 @@ Misc:
 The probe-based detector requests a random nonexistent URL per host at startup
 and remembers the response (status, normalized text, hash). Any 2xx response
 whose body matches the baseline is flagged, and so is a link that redirects to
-where the nonexistent URL ended up. The host's home page is never flagged.
+where the nonexistent URL ended up. A link to a host's home page is never
+flagged, unless it ends up on another host.
 
 The probe also requests the home page (`/`). If it has the same body as the
 nonexistent URL, bodies on that host tell a missing page from a real one in

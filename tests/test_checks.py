@@ -305,3 +305,17 @@ def test_soft404_probe_never_flags_the_home_page(home):
     assert Soft404ProbeCheck().evaluate(_link(home), target, ctx) is None
     other = _fetch(url="https://example.com/old", final_url="https://example.com/en/", body=body)
     assert Soft404ProbeCheck().evaluate(_link(), other, ctx) is not None
+
+
+def test_soft404_probe_flags_another_hosts_home_page():
+    # The exemption is for the home page of the host the baseline belongs to:
+    # an old domain whose "/" lands where missing addresses of example.com go
+    # is a dead link.
+    body = "<html><body><p>Sorry, nothing here</p></body></html>"
+    baseline = baseline_from_fetch(
+        _fetch(url="https://example.com/__probe__", final_url="https://example.com/404", body=body)
+    )
+    ctx = _ctx(baselines={"example.com": baseline})
+    target = _fetch(url="https://old.example.com/", final_url="https://example.com/404", body=body)
+    issue = Soft404ProbeCheck().evaluate(_link("https://old.example.com/"), target, ctx)
+    assert issue is not None and issue.details["reason"] == "final_url_match"
