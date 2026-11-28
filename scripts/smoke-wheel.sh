@@ -6,7 +6,8 @@
 # Checks: --version matches the installed metadata, the built-in soft-404
 # patterns shipped (load_patterns() silently skips a missing builtin.yaml, so a
 # crawl alone would not notice), and a crawl of tests/fixtures/site exits 1 with
-# exactly one error.
+# exactly one finding: HTTP_ERROR 404 on missing.html. The finding is checked,
+# not counted: an unreachable start page is one error-level finding too.
 #
 # Usage: scripts/smoke-wheel.sh DIST_DIR   (PYTHON=python3.12 to pick the interpreter)
 # Used by `make package` and the CI job `package`.
@@ -63,12 +64,19 @@ port=$("$py" -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); p
 "$py" -m http.server "$port" --bind 127.0.0.1 -d "$site" >"$work/http.log" 2>&1 &
 server_pid=$!
 base="http://127.0.0.1:$port/"
+up=
 for _ in $(seq 1 50); do
     if "$py" -c "import urllib.request; urllib.request.urlopen('$base', timeout=0.2)" 2>/dev/null; then
+        up=1
         break
     fi
     sleep 0.1
 done
+if [ -z "$up" ]; then
+    echo "the fixture server did not answer on $base" >&2
+    cat "$work/http.log" >&2
+    exit 1
+fi
 
 set +e
 "$fbl" "$base" --format json -o "$work/report.json" --rate-limit 0 2>"$work/crawl.log"
@@ -79,13 +87,17 @@ if [ "$code" -ne 1 ]; then
     cat "$work/crawl.log" >&2
     exit 1
 fi
-"$py" - "$work/report.json" <<'PY'
+"$py" - "$work/report.json" "$base" <<'PY'
 import json
 import sys
 
-summary = json.load(open(sys.argv[1], encoding="utf-8"))["summary"]
-assert summary["total"] == 1 and summary["by_severity"]["error"] == 1, summary
-print("exit 1, exactly one error")
+report = json.load(open(sys.argv[1], encoding="utf-8"))
+found = [
+    (f["link_url"], f["status"], [i["code"] for i in f["issues"]]) for f in report["findings"]
+]
+expected = [(sys.argv[2] + "missing.html", 404, ["HTTP_ERROR"])]
+assert found == expected, f"findings {found}, expected {expected}"
+print("exit 1, one finding: HTTP_ERROR 404 on missing.html")
 PY
 
 echo "wheel smoke test passed"
