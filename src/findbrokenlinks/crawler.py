@@ -52,11 +52,17 @@ def _is_html_content_type(ct: str | None) -> bool:
 async def crawl(
     config: Config,
     on_finding: FindingCallback | None = None,
+    internal_errors: list[str] | None = None,
 ) -> list[Finding]:
     """Crawl the site and return all findings.
 
     If ``on_finding`` is provided, it is called for each finding as it is
     produced — enabling incremental report writing during the crawl.
+
+    A bug while processing one URL (or in ``on_finding``) does not stop the
+    crawl: it is logged and the crawl goes on. If ``internal_errors`` is given,
+    one line per such failure is appended to it, so the caller can tell that
+    the findings are incomplete (the CLI exits with code 3).
     """
     seed = normalize_url(config.start_url)
     scope = Scope(seed, config.mode)
@@ -111,6 +117,8 @@ async def crawl(
             soft404_patterns=load_patterns(config.patterns_path),
         )
         state = _CrawlState(scope, robots, fetcher, ctx, config, on_finding)
+        if internal_errors is not None:
+            state.internal_errors = internal_errors
 
         # Synthetic seed LinkRef so seed-page issues surface in findings.
         state.register_link(LinkRef(url=seed, source_page=seed, anchor=None, tag="seed"))
@@ -161,6 +169,8 @@ class _CrawlState:
         self.pending_links: dict[str, list[LinkRef]] = {}
         # Accumulated findings (also surfaced via on_finding as they're produced).
         self.findings: list[Finding] = []
+        # Failures swallowed so the crawl can go on: "<url>: <ExcType>: <msg>".
+        self.internal_errors: list[str] = []
         # Has the max_pages-reached message already been logged? Log it once.
         self._cap_logged = False
 
@@ -208,8 +218,9 @@ class _CrawlState:
         if self.on_finding is not None:
             try:
                 self.on_finding(finding)
-            except Exception:  # noqa: BLE001 — callback must not break the crawl
+            except Exception as e:  # noqa: BLE001 — callback must not break the crawl
                 log.exception("on_finding callback failed for %s", link.url)
+                self.internal_errors.append(f"{link.url}: report write: {type(e).__name__}: {e}")
 
 
 async def _worker(state: _CrawlState) -> None:
@@ -217,8 +228,9 @@ async def _worker(state: _CrawlState) -> None:
         url, extract, depth = await state.queue.get()
         try:
             await _process(state, url, extract=extract, depth=depth)
-        except Exception:  # noqa: BLE001 — worker must not die on a single URL
+        except Exception as e:  # noqa: BLE001 — worker must not die on a single URL
             log.exception("error processing %s", url)
+            state.internal_errors.append(f"{url}: {type(e).__name__}: {e}")
         finally:
             state.queue.task_done()
 

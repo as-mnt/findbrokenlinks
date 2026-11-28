@@ -3,17 +3,41 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import re
 import sys
+import traceback
 from datetime import datetime
 from pathlib import Path
 from typing import TextIO
 from urllib.parse import urlsplit
 
+import yaml
+
 from findbrokenlinks import __version__
+from findbrokenlinks.checks.soft_404_pattern import load_patterns
 from findbrokenlinks.config import Config
 from findbrokenlinks.crawler import crawl
+from findbrokenlinks.models import SEVERITY_RANK, Finding
 from findbrokenlinks.reporters import REGISTRY as REPORTER_REGISTRY  # noqa: F401 — side effects
 from findbrokenlinks.reporters.base import get_reporter
+
+# Exit codes: the contract CI relies on (README, "Exit codes").
+EXIT_OK = 0  # no finding at or above --fail-on
+EXIT_FINDINGS = 1  # at least one finding at or above --fail-on
+EXIT_USAGE = 2  # bad arguments: argparse, and UsageError below
+EXIT_INTERNAL = 3  # the crawl failed or is incomplete: the report can't be trusted
+
+# --fail-on value -> lowest severity rank that fails the run (None: never fail).
+_FAIL_ON_RANK: dict[str, int | None] = {
+    "error": SEVERITY_RANK["error"],
+    "warning": SEVERITY_RANK["warning"],
+    "never": None,
+}
+
+
+class UsageError(Exception):
+    """A bad argument found after argparse is done; main() turns it into exit 2."""
+
 
 # Default --output-dir template when the user runs a multi-format crawl without
 # specifying anywhere to write. Substituted via _expand_template().
@@ -48,7 +72,7 @@ def _expand_template(
 
     A template without ``{`` is returned literally — that keeps any path the
     user spelled out by hand working exactly as before. Unknown placeholders
-    surface as a SystemExit so typos like ``{user}`` don't silently end up in
+    raise UsageError (exit 2) so typos like ``{user}`` don't silently end up in
     the file name.
     """
     if "{" not in template:
@@ -63,7 +87,7 @@ def _expand_template(
             ext=ext,
         )
     except KeyError as e:
-        raise SystemExit(
+        raise UsageError(
             f"unknown placeholder in output path: {e}. "
             "Available: {host}, {date}, {time}, {ts}, {format}, {ext}"
         ) from e
@@ -126,6 +150,26 @@ def _existing_file(value: str) -> Path:
     if not path.is_file():
         what = "is a directory" if path.is_dir() else "does not exist"
         raise argparse.ArgumentTypeError(f"{value!r} {what}")
+    return path
+
+
+def _patterns_file(value: str) -> Path:
+    """--patterns: an existing YAML file that load_patterns() accepts. Checked at
+    parse time, so a bad file is a usage error (exit 2), not a crash mid-crawl."""
+    path = _existing_file(value)
+    try:
+        load_patterns(path)
+    except (
+        OSError,
+        yaml.YAMLError,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        re.error,
+    ) as e:
+        reason = f"a pattern has no {e} key" if isinstance(e, KeyError) else str(e)
+        raise argparse.ArgumentTypeError(f"{value!r} is not a valid patterns file: {reason}") from e
     return path
 
 
@@ -214,9 +258,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="flag chains with >= N hops, must be >= 1 (default: 3)",
     )
     g.add_argument(
-        "--patterns", type=_existing_file, default=None, help="user soft-404 patterns YAML"
+        "--patterns", type=_patterns_file, default=None, help="user soft-404 patterns YAML"
     )
     g.add_argument("--no-soft404-probe", action="store_true")
+    g.add_argument(
+        "--fail-on",
+        choices=tuple(_FAIL_ON_RANK),
+        default="error",
+        help="lowest severity that makes the exit code 1 (default: error); "
+        "'never' exits 0 whatever is found",
+    )
 
     g = p.add_argument_group("output")
     g.add_argument(
@@ -263,9 +314,7 @@ def _config_from_args(args: argparse.Namespace) -> Config:
     formats = [f.strip() for f in str(args.format).split(",") if f.strip()]
     for fmt in formats:
         if fmt not in REPORTER_REGISTRY:
-            raise SystemExit(
-                f"unknown format {fmt!r}; available: {', '.join(_FORMATS)}"
-            )
+            raise UsageError(f"unknown format {fmt!r}; available: {', '.join(_FORMATS)}")
     enabled = _csv_set(args.enable_checks) or None
     disabled = _csv_set(args.disable_checks)
     return Config(
@@ -359,47 +408,87 @@ def _resolve_output_paths(config: Config, args_url: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-    _setup_logging(args.verbose, args.log_file)
-    config = _config_from_args(args)
-    _resolve_output_paths(config, args.url)
+    """Run the CLI and return the exit code (EXIT_* above)."""
+    parser = build_parser()
+    args = parser.parse_args(argv)  # bad arguments: argparse exits with EXIT_USAGE
+    try:
+        config = _config_from_args(args)
+        _resolve_output_paths(config, args.url)
+    except UsageError as e:
+        parser.error(str(e))  # prints usage, exits with EXIT_USAGE
+
+    try:
+        _setup_logging(args.verbose, args.log_file)
+        return _run(config, args.fail_on)
+    except Exception as e:  # noqa: BLE001 — CI must tell a crash from broken links
+        traceback.print_exc()
+        print(f"findbrokenlinks: internal error: {type(e).__name__}: {e}", file=sys.stderr)
+        return EXIT_INTERNAL
+
+
+def _run(config: Config, fail_on: str) -> int:
+    internal_errors: list[str] = []
 
     # Streaming path: single streamable format → write incrementally as findings appear.
     if len(config.formats) == 1:
         reporter = get_reporter(config.formats[0])
         if reporter.streaming:
-            return _run_streaming(config, reporter)
+            failing = _run_streaming(config, reporter, fail_on, internal_errors)
+            return _exit_code(failing, internal_errors)
 
-    findings = asyncio.run(crawl(config))
+    findings = asyncio.run(crawl(config, internal_errors=internal_errors))
     _write_batch_outputs(config, findings)
-    # Non-zero exit if there are error-level findings — useful for CI.
-    return 1 if any(f.worst_severity == "error" for f in findings) else 0
+    return _exit_code(any(_fails(f, fail_on) for f in findings), internal_errors)
 
 
-def _run_streaming(config: Config, reporter) -> int:
-    """Open output once, then emit each finding as it arrives from the crawl."""
+def _fails(finding: Finding, fail_on: str) -> bool:
+    """Does this finding reach the --fail-on threshold?"""
+    threshold = _FAIL_ON_RANK[fail_on]
+    return threshold is not None and SEVERITY_RANK[finding.worst_severity] >= threshold
+
+
+def _exit_code(failing: bool, internal_errors: list[str]) -> int:
+    """EXIT_INTERNAL wins over EXIT_FINDINGS: an incomplete report can't be trusted,
+    whatever it found. The report itself has already been written."""
+    if internal_errors:
+        print(
+            f"findbrokenlinks: internal error: {len(internal_errors)} failure(s) inside "
+            "the crawl, the report is incomplete:",
+            file=sys.stderr,
+        )
+        for line in internal_errors[:10]:
+            print(f"  {line}", file=sys.stderr)
+        if len(internal_errors) > 10:
+            print(f"  ... and {len(internal_errors) - 10} more, see the log", file=sys.stderr)
+        return EXIT_INTERNAL
+    return EXIT_FINDINGS if failing else EXIT_OK
+
+
+def _run_streaming(config: Config, reporter, fail_on: str, internal_errors: list[str]) -> bool:
+    """Open output once, then emit each finding as it arrives from the crawl.
+    Returns whether any finding reached the --fail-on threshold."""
     out: TextIO
     if config.output_path is not None:
         config.output_path.parent.mkdir(parents=True, exist_ok=True)
         out = config.output_path.open("w", encoding="utf-8", newline="")
     else:
         out = sys.stdout
-    has_error = [False]
+    failing = [False]
     try:
         reporter.stream_start(out)
 
-        def on_finding(f):
+        def on_finding(f: Finding) -> None:
+            if _fails(f, fail_on):
+                failing[0] = True
             reporter.stream_append(f, out)
-            if f.worst_severity == "error":
-                has_error[0] = True
 
-        asyncio.run(crawl(config, on_finding=on_finding))
+        asyncio.run(crawl(config, on_finding=on_finding, internal_errors=internal_errors))
         reporter.stream_finish(out)
     finally:
         if out is not sys.stdout:
             out.close()
             print(f"wrote {config.output_path}", file=sys.stderr)
-    return 1 if has_error[0] else 0
+    return failing[0]
 
 
 if __name__ == "__main__":

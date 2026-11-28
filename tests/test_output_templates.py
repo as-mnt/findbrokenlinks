@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from findbrokenlinks.cli import (
+    UsageError,
     _expand_template,
     _host_from_url,
     _resolve_output_paths,
@@ -51,8 +52,8 @@ def test_expand_returns_literal_when_no_placeholders():
     assert out == "reports/manual.csv"
 
 
-def test_expand_unknown_placeholder_raises_systemexit():
-    with pytest.raises(SystemExit, match="unknown placeholder"):
+def test_expand_unknown_placeholder_is_a_usage_error():
+    with pytest.raises(UsageError, match="unknown placeholder"):
         _expand_template("reports/{user}.csv", host="x", start=_FROZEN)
 
 

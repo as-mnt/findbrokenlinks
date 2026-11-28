@@ -6,6 +6,9 @@ from typing import Any, Literal
 
 Severity = Literal["error", "warning", "info"]
 
+# Higher is worse. Used by Finding.worst_severity and the CLI --fail-on threshold.
+SEVERITY_RANK: Mapping[Severity, int] = {"info": 1, "warning": 2, "error": 3}
+
 
 @dataclass(frozen=True)
 class LinkRef:
@@ -57,5 +60,6 @@ class Finding:
 
     @property
     def worst_severity(self) -> Severity:
-        order = {"error": 3, "warning": 2, "info": 1}
-        return max((i.severity for i in self.issues), key=lambda s: order[s], default="info")
+        return max(
+            (i.severity for i in self.issues), key=lambda s: SEVERITY_RANK[s], default="info"
+        )

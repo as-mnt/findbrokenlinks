@@ -150,3 +150,28 @@ def test_patterns_accepts_existing_file_and_flows_to_config(tmp_path):
     user.write_text("- name: mine\n  target: title\n  regex: '(?i)gone'\n", encoding="utf-8")
     args = build_parser().parse_args(["http://x/", "--patterns", str(user)])
     assert _config_from_args(args).patterns_path == user
+
+
+# ---- --patterns content is checked at parse time too ----
+# A bad file used to blow up inside the crawl; now it is a usage error (exit 2),
+# never confused with "broken links found" (1) or "the crawl failed" (3).
+
+@pytest.mark.parametrize(
+    ("content", "reason"),
+    [
+        ("- name: x\n  target: titel\n  regex: 'a'\n", "unknown target 'titel'"),
+        ("- name: x\n  target: title\n", "a pattern has no 'regex' key"),
+        ("- name: x\n  regex: '('\n", "missing ), unterminated subpattern"),
+        ("- name: x\n  regex: [unclosed\n", "not a valid patterns file"),  # YAML syntax
+        ("name: x\nregex: a\n", "not a valid patterns file"),  # a mapping, not a list
+    ],
+)
+def test_patterns_rejects_invalid_content(tmp_path, capsys, content, reason):
+    bad = tmp_path / "bad.yaml"
+    bad.write_text(content, encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        build_parser().parse_args(["http://x/", "--patterns", str(bad)])
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert "--patterns" in err
+    assert reason in err, err
