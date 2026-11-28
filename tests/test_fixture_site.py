@@ -1,7 +1,8 @@
 """tests/fixtures/site has exactly one broken link, and a crawl must say so.
 
 The wheel smoke test (scripts/smoke-wheel.sh) and the GitHub Action
-self-test rely on that count; this test keeps the fixture honest.
+self-test (.github/workflows/action.yml) rely on that count; this test keeps
+the fixture honest.
 """
 
 from __future__ import annotations

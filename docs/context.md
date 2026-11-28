@@ -32,13 +32,16 @@
 - ✅ Plugin auto-discovery: новый check/reporter = файл с `@register`, `__init__.py` править не нужно
 - ✅ Makefile с целями для setup / test / lint / типовых запусков (`run-jsonl`, `run-grouped`,
   `check` = CI gate, `package` = проверка wheel)
-- ✅ 141 тест (юнит + интеграционные на локальном Starlette и на статической фикстуре
+- ✅ 268 тестов (юнит + интеграционные на локальном Starlette и на статической фикстуре
   `tests/fixtures/site/`), все зелёные
 - ✅ GitHub Actions CI: Python 3.11/3.12/3.13 + ruff + **blocking** mypy + job `package`
   (build → `twine check --strict` → wheel в чистом venv → smoke-краул фикстуры)
 - ✅ Пакет готов к PyPI (этап 1 `docs/roadmap.md`): версия в одном месте
   (`__version__`, pyproject читает её динамически), `--version`, PEP 639-лицензия,
   URL-ы проекта, `CHANGELOG.md`. На PyPI ещё не опубликован — первым будет 1.0.0
+- ✅ GitHub Action (этап 4 roadmap): composite `action.yml` в корне + модуль
+  `findbrokenlinks.gha`; самопроверка `.github/workflows/action.yml` на ubuntu и macos.
+  Тег `v1` и документация в README — с релизом 1.0.0
 - ✅ Опубликовано: https://github.com/as-mnt/findbrokenlinks
 
 Размер кода: ~4080 LOC по `src/findbrokenlinks` + `tests/`.
@@ -49,6 +52,8 @@
 findbrokenlinks/
 ├── .github/workflows/ci.yml            # GitHub Actions: тесты + lint + package
 ├── .github/workflows/release.yml       # по тегу v*.*.*: verify → build → TestPyPI → PyPI → release
+├── .github/workflows/action.yml        # самопроверка action-а: uses: ./ на фикстуре, ubuntu + macos
+├── action.yml                          # composite GitHub Action: только установка, логика в gha.py
 ├── .gitignore
 ├── CHANGELOG.md                        # Keep a Changelog; [Unreleased] станет [1.0.0]
 ├── LICENSE                             # MIT
@@ -67,6 +72,7 @@ findbrokenlinks/
 │   ├── __init__.py                     # __version__ — единственный источник версии
 │   ├── __main__.py                     # python -m findbrokenlinks
 │   ├── cli.py                          # argparse + Config + batch/streaming пути
+│   ├── gha.py                          # шаг GitHub Action: входы → краул → outputs/сводка/аннотации
 │   ├── config.py                       # dataclass Config
 │   ├── models.py                       # LinkRef / FetchResult / Issue / Finding
 │   ├── crawler.py                      # async фронтир + воркеры + probe + on_finding
@@ -126,6 +132,7 @@ findbrokenlinks/
     ├── test_version.py                 # --version == __version__ == metadata
     ├── test_release_script.py          # scripts/release.py: какие теги можно выпускать
     ├── test_exit_codes.py              # 0/1/2/3 и --fail-on, batch и streaming
+    ├── test_gha.py                     # action: связка action.yml ↔ gha, входы, коды, сводка
     ├── test_fixture_site.py            # краул tests/fixtures/site → ровно одна ошибка
     └── test_crawler_integration.py     # end-to-end по локальному серверу
 ```
@@ -340,6 +347,61 @@ Misc:
 
 `3` важнее `1`. Порог считается одной функцией `_fails()` для batch- и streaming-пути.
 
+## GitHub Action
+
+Composite action в корне (`action.yml`). В YAML только установка, вся логика —
+`src/findbrokenlinks/gha.py`, тесты — `tests/test_gha.py`.
+
+Шаги `action.yml`:
+
+1. `actions/setup-python` с `update-environment: false`: Python и PATH job-а
+   пользователя не трогаются, action берёт `python-path` из outputs.
+2. venv в `$RUNNER_TEMP/findbrokenlinks-venv` (`--clear`, каждый вызов с нуля),
+   `pip install "$GITHUB_ACTION_PATH"` — ставится ровно та версия, на которую указывает
+   `@v1` / `@sha`. На Windows шаг сразу падает с понятной ошибкой: путь `bin/python`
+   и самопроверка есть только для Linux и macOS.
+3. `python -I -m findbrokenlinks.gha`. `-I` обязателен: рабочий каталог — репо
+   пользователя, и `python -m` без него импортирует оттуда, например, `yaml.py` вместо
+   PyYAML (проверено). Относительные `output-dir` и `--patterns` считаются от него же.
+
+Что делает `gha.run()`:
+
+- Входы читает из `INPUT_*`. Composite action их сам не получает, поэтому `action.yml`
+  передаёт каждый вход через `env:` и никогда через `${{ }}` внутри `run:`, иначе был бы
+  script injection. Пустой вход означает значение по умолчанию (`DEFAULTS`). Тест сверяет
+  входы, умолчания и outputs `action.yml` с модулем.
+- Собирает argv CLI: `grouped-json` и `sarif` пишутся всегда, вход `formats` добавляет
+  форматы, `args` разбирается `shlex.split`, URL — после `--`. Опции, которые задаёт
+  вход (`--format`, `-o`, `--output-dir`, `--mode`, `--fail-on`), в `args` запрещены. Их
+  ищет парсер самого CLI, поэтому сокращения argparse (`--form`) тоже ловятся. `--help` и
+  `--version` запрещены: шаг прошёл бы без обхода. Всё это exit 2.
+- Плейсхолдеры в `output-dir` разворачивает сам, чтобы знать итоговый путь для outputs.
+  CLI разворачивает `--output-dir` ещё раз, поэтому фигурные скобки удваиваются.
+- Перед обходом удаляет из `output-dir` файлы, которые этот запуск запишет. Иначе при
+  падении краулера outputs и SARIF взялись бы из отчёта прошлого запуска.
+- Запускает `cli.main(argv)` в том же процессе; `SystemExit` от argparse — код 2.
+- Outputs, сводку и аннотации строит из `grouped-json`. *Находка* — ссылка на странице,
+  *цель* — различный `final_url` (группа). `errors` / `warnings` — находки по severity,
+  `broken-targets` — цели с ошибкой. Если отчёта нет (код 2 или падение), эти три
+  outputs пустые, а не `0`. Итоги по контролям точные благодаря `issue_code_counts`
+  в группах.
+- Сводка (`$GITHUB_STEP_SUMMARY` и всегда `summary.md` в `report-dir`): вердикт по коду
+  выхода, таблица находок и целей по severity, таблица по контролям, топ-20 целей (ошибки
+  первыми, затем по числу ссылок) с выборкой страниц и «linked as» для редиректов. Размер
+  ограничен построением: 20 целей, по 3 примера, URL до 200 символов. Лимит GitHub —
+  1 MiB на шаг: при превышении сводка не загружается, шаг не падает. URL в markdown — code
+  span, а `` ` ``, `|` и пробелы в нём percent-encoded.
+- Аннотации: `::error` / `::warning` для первых `max-annotations` целей (по умолчанию 10),
+  info не аннотируется. Если целей больше, добавляется `::notice`, сколько осталось.
+  Экранирование — как в `@actions/core`: перевод строки в URL с чужого сайта не начнёт
+  новую workflow-команду.
+- Код выхода — код CLI. Сбой самого `gha` после обхода — 3, а не 1: необработанное
+  исключение Python дало бы 1, то есть «нашлись битые ссылки».
+
+SARIF action не загружает: для этого нужны `security-events: write`, а в приватных
+репо ещё и GitHub Code Security. Пока он и не загрузится: URL в `artifactLocation`
+(этап 5 roadmap).
+
 ## Релизный процесс
 
 `.github/workflows/release.yml` запускается push-ем тега `v*.*.*`. Всё, что решает,
@@ -535,6 +597,14 @@ run-таргет, напр. `make run-json URL=https://site FLAGS=--insecure`).
   `models.py`. Тесты: `tests/test_exit_codes.py` (каждый код в обоих путях, порог ×
   severity, реальный баг в воркере на фикстуре), содержимое `--patterns` в
   `test_cli_validation.py`.
+
+- **GitHub Action, этап 4 roadmap** — `action.yml` + `findbrokenlinks.gha` (см. раздел
+  «GitHub Action») и самопроверка `.github/workflows/action.yml`: фикстура через
+  `python -m http.server`, два вызова `uses: ./` (`fail-on: error` должен упасть,
+  `never` — пройти), проверка outputs, `summary.md` и SARIF, на ubuntu и macos.
+  `grouped-json` получил `issue_code_counts` в группах: без него итоги по контролям
+  в сводке были бы только оценкой сверху. Имя файла отчёта `{format}.{ext}` вынесено в
+  `cli.report_file_name()`, им пользуются CLI и `gha`.
 
 ## Что осталось вне первой итерации
 

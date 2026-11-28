@@ -15,6 +15,9 @@ different request URLs with different statuses, redirect chains, and checks):
   network failures)
 - ``issue_codes`` / ``issue_messages`` are the **union** across the group,
   deduplicated and sorted
+- ``issue_code_counts`` says how many findings of the group carry each code. A
+  finding can carry several codes, so these may add up to more than
+  ``occurrences``
 - ``max_redirect_chain_length`` is the longest chain seen
 - ``errors`` and ``content_types`` are distinct non-null values
 
@@ -37,6 +40,7 @@ Output shape::
           "severity_distribution": {"error": E, "warning": W, "info": I},
           "statuses": {"404": 5, "502": 2, "null": 1},
           "issue_codes": [...],
+          "issue_code_counts": {"HTTP_ERROR": K, ...},
           "issue_messages": [...],
           "max_redirect_chain_length": …,
           "errors": [...],
@@ -114,12 +118,12 @@ class GroupedJsonReporter(Reporter):
             # so a network-error group is still distinguishable from a real 0.
             statuses[str(f.fetch.status) if f.fetch.status is not None else "null"] += 1
 
-        issue_codes: set[str] = set()
+        issue_code_counts: Counter[str] = Counter()
         issue_messages: set[str] = set()
         for f in group:
-            for issue in f.issues:
-                issue_codes.add(issue.code)
-                issue_messages.add(issue.message)
+            # A set: a finding counts once per code even if a check repeats it.
+            issue_code_counts.update({issue.code for issue in f.issues})
+            issue_messages.update(issue.message for issue in f.issues)
 
         max_chain = max(
             (max(0, len(f.fetch.redirect_chain) - 1) for f in group),
@@ -140,7 +144,8 @@ class GroupedJsonReporter(Reporter):
                 for sev in ("error", "warning", "info")
             },
             "statuses": dict(sorted(statuses.items())),
-            "issue_codes": sorted(issue_codes),
+            "issue_codes": sorted(issue_code_counts),
+            "issue_code_counts": dict(sorted(issue_code_counts.items())),
             "issue_messages": sorted(issue_messages),
             "max_redirect_chain_length": max_chain,
             "errors": errors,

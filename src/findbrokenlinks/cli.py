@@ -344,6 +344,17 @@ def _config_from_args(args: argparse.Namespace) -> Config:
     )
 
 
+def report_file_name(fmt: str) -> str:
+    """File name of a format's report inside --output-dir (multi-format runs).
+
+    `{format}.{ext}` keeps names unambiguous even when two formats share an
+    extension (json and grouped-json both → .json). The GitHub Action
+    (findbrokenlinks.gha) finds the reports by this name.
+    """
+    reporter = get_reporter(fmt)
+    return f"{reporter.name}.{reporter.file_ext}"
+
+
 def _write_batch_outputs(config: Config, findings) -> None:
     """Write outputs for batch-only or multi-format runs (called after crawl finishes)."""
     if len(config.formats) > 1:
@@ -353,9 +364,7 @@ def _write_batch_outputs(config: Config, findings) -> None:
         for fmt in config.formats:
             reporter = get_reporter(fmt)
             data = reporter.render(findings)
-            # `{format}.{ext}` makes filenames unambiguous even when two
-            # formats share an extension (json and grouped-json both → .json).
-            dst = config.output_dir / f"{reporter.name}.{reporter.file_ext}"
+            dst = config.output_dir / report_file_name(fmt)
             dst.write_text(data, encoding="utf-8")
             print(f"wrote {dst}", file=sys.stderr)
         return

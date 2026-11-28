@@ -145,6 +145,25 @@ def test_groups_sorted_by_occurrences_desc():
     assert occs == sorted(occs, reverse=True)
 
 
+def test_issue_code_counts_count_findings_per_code():
+    # issue_codes only says which codes occur; the Action's summary needs how
+    # many findings carry each. A finding with two codes counts for both.
+    http_404 = Issue(code="HTTP_ERROR", severity="error", message="HTTP 403", details={})
+    antibot = Issue(code="ANTIBOT_BLOCKED", severity="warning", message="blocked", details={})
+    findings = [
+        _make_finding("https://site/a", "https://ext/x", "https://ext/x", status=403,
+                      issues=[http_404, antibot]),
+        _make_finding("https://site/b", "https://ext/x", "https://ext/x", status=403,
+                      issues=[http_404]),
+        _make_finding("https://site/c", "https://ext/x", "https://ext/x", status=403,
+                      issues=[http_404, http_404]),  # one finding, counted once
+    ]
+    g = json.loads(get_reporter("grouped-json").render(findings))["groups"][0]
+    assert g["occurrences"] == 3
+    assert g["issue_codes"] == ["ANTIBOT_BLOCKED", "HTTP_ERROR"]
+    assert g["issue_code_counts"] == {"ANTIBOT_BLOCKED": 1, "HTTP_ERROR": 3}
+
+
 def test_source_pages_sample_truncated_to_five():
     findings = [
         _make_finding(f"https://site/page{i}", "https://site/bad", "https://site/bad")

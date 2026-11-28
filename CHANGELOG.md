@@ -10,6 +10,14 @@ The first public release will be 1.0.0, on PyPI and as a GitHub Action.
 
 ### Added
 
+- GitHub Action (`action.yml`, composite). It installs its own checkout into a
+  separate virtualenv without touching the job's Python, crawls the site, and
+  writes a job summary, `::error` / `::warning` annotations for the top targets
+  and `grouped-json` and `sarif` reports. Outputs: `exit-code`, `errors`,
+  `warnings`, `broken-targets`, `report-dir`, `sarif-file`, `summary-file`.
+  Usage documentation and the `v1` tag come with 1.0.0.
+- `grouped-json`: `issue_code_counts` in every group, how many of its findings
+  carry each check code.
 - `--fail-on {error,warning,never}`: the lowest severity that makes the exit
   code 1. The default, `error`, keeps the previous behavior.
 - Exit code 3 when the crawl failed or is incomplete: a crash, or a URL the

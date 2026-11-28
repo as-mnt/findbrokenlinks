@@ -1,0 +1,111 @@
+name: Action
+
+# Self-test of the composite action in the repository root (uses: ./) on
+# tests/fixtures/site, which has exactly one broken link. The logic is tested by
+# pytest (tests/test_gha.py); this checks the wiring of action.yml on real
+# runners: install, inputs, outputs, exit code.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: action-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  selftest:
+    name: self-test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+
+      # Stays up for the rest of the job: the runner stops it at the end.
+      - name: Serve tests/fixtures/site
+        run: |
+          python3 -m http.server 8000 --bind 127.0.0.1 -d tests/fixtures/site \
+            >"$RUNNER_TEMP/http.log" 2>&1 &
+          for _ in $(seq 1 50); do
+            if curl -fsS -o /dev/null http://127.0.0.1:8000/; then exit 0; fi
+            sleep 0.2
+          done
+          echo "::error::the fixture server did not start"
+          cat "$RUNNER_TEMP/http.log"
+          exit 1
+
+      - name: "fail-on: error, must fail"
+        id: fail
+        uses: ./
+        continue-on-error: true
+        with:
+          url: http://127.0.0.1:8000/
+          args: --rate-limit 0
+          output-dir: ${{ runner.temp }}/fail
+
+      - name: "fail-on: never, must pass"
+        id: never
+        uses: ./
+        with:
+          url: http://127.0.0.1:8000/
+          fail-on: never
+          formats: markdown
+          args: --rate-limit 0
+          output-dir: ${{ runner.temp }}/never
+
+      - name: Check outputs
+        env:
+          FAIL_OUTCOME: ${{ steps.fail.outcome }}
+          FAIL_EXIT: ${{ steps.fail.outputs.exit-code }}
+          FAIL_ERRORS: ${{ steps.fail.outputs.errors }}
+          FAIL_WARNINGS: ${{ steps.fail.outputs.warnings }}
+          FAIL_TARGETS: ${{ steps.fail.outputs.broken-targets }}
+          FAIL_SARIF: ${{ steps.fail.outputs.sarif-file }}
+          FAIL_SUMMARY: ${{ steps.fail.outputs.summary-file }}
+          NEVER_OUTCOME: ${{ steps.never.outcome }}
+          NEVER_EXIT: ${{ steps.never.outputs.exit-code }}
+          NEVER_ERRORS: ${{ steps.never.outputs.errors }}
+          NEVER_DIR: ${{ steps.never.outputs.report-dir }}
+        run: |
+          failed=0
+          expect() {  # what actual expected
+            if [ "$2" = "$3" ]; then
+              echo "ok: $1 = '$2'"
+            else
+              echo "::error::$1 is '$2', expected '$3'"
+              failed=1
+            fi
+          }
+          expect "fail: outcome" "$FAIL_OUTCOME" failure
+          expect "fail: exit-code" "$FAIL_EXIT" 1
+          expect "fail: errors" "$FAIL_ERRORS" 1
+          expect "fail: warnings" "$FAIL_WARNINGS" 0
+          expect "fail: broken-targets" "$FAIL_TARGETS" 1
+          expect "never: outcome" "$NEVER_OUTCOME" success
+          expect "never: exit-code" "$NEVER_EXIT" 0
+          expect "never: errors" "$NEVER_ERRORS" 1
+          for f in "$FAIL_SARIF" "$FAIL_SUMMARY" "$NEVER_DIR/markdown.md"; do
+            if [ -s "$f" ]; then echo "ok: $f"; else echo "::error::'$f' is missing or empty"; failed=1; fi
+          done
+          if ! grep -q 'missing.html' "$FAIL_SUMMARY"; then
+            echo "::error::the summary does not name missing.html"
+            failed=1
+          fi
+          python3 - "$FAIL_SARIF" <<'PY' || failed=1
+          import json
+          import sys
+
+          results = json.load(open(sys.argv[1], encoding="utf-8"))["runs"][0]["results"]
+          assert len(results) == 1, f"expected one SARIF result, got {len(results)}"
+          print("ok: one SARIF result")
+          PY
+          echo "--- summary.md"
+          cat "$FAIL_SUMMARY"
+          exit "$failed"

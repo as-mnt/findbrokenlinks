@@ -1,0 +1,124 @@
+name: findbrokenlinks
+description: >-
+  Crawl a site for broken links. Writes a job summary, annotations for the top
+  broken targets, and grouped-json and SARIF reports.
+author: findbrokenlinks contributors
+
+# Composite action. Only installation lives here; the rest is the Python module
+# findbrokenlinks.gha, covered by tests/test_gha.py. Inputs reach it through
+# env: (a composite action gets no INPUT_* variables on its own), never through
+# ${{ }} inside a script, which would allow script injection. Defaults below are
+# repeated in findbrokenlinks.gha.DEFAULTS; a test keeps the two equal.
+
+inputs:
+  url:
+    description: Start URL, http:// or https://.
+    required: true
+  mode:
+    description: page, internal or internal+external, as --mode.
+    default: internal+external
+  fail-on:
+    description: Lowest severity that fails the step, as --fail-on - error, warning or never.
+    default: error
+  formats:
+    description: >-
+      Extra report formats, comma- or space-separated (csv, html, junit, ...).
+      grouped-json and sarif are always written.
+    default: ''
+  args:
+    description: >-
+      Other findbrokenlinks options, split the way a shell splits words (no
+      variable expansion), e.g. "--depth 3 --rate-limit 2". Options that an
+      input sets (--format, --output, --output-dir, --mode, --fail-on) are refused.
+    default: ''
+  output-dir:
+    description: >-
+      Directory for the reports; {host}, {date}, {time} and {ts} are expanded.
+      Default $RUNNER_TEMP/findbrokenlinks.
+    default: ''
+  python-version:
+    description: Python for the action's own virtualenv. The job's Python and PATH are not touched.
+    default: '3.12'
+  summary:
+    description: Write the job summary (true or false). summary.md in report-dir is written either way.
+    default: 'true'
+  annotations:
+    description: Print ::error and ::warning annotations for the top targets (true or false).
+    default: 'true'
+  max-annotations:
+    description: How many targets to annotate at most.
+    default: '10'
+
+outputs:
+  exit-code:
+    description: >-
+      0 - nothing at or above fail-on; 1 - findings at or above it; 2 - bad
+      inputs or arguments; 3 - the crawl failed or is incomplete.
+    value: ${{ steps.run.outputs.exit-code }}
+  errors:
+    description: Error-level findings (links on pages). Empty when no report was written.
+    value: ${{ steps.run.outputs.errors }}
+  warnings:
+    description: Warning-level findings. Empty when no report was written.
+    value: ${{ steps.run.outputs.warnings }}
+  broken-targets:
+    description: Distinct final URLs with an error. Empty when no report was written.
+    value: ${{ steps.run.outputs.broken-targets }}
+  report-dir:
+    description: Absolute path of the report directory, for actions/upload-artifact.
+    value: ${{ steps.run.outputs.report-dir }}
+  sarif-file:
+    description: The SARIF report, for github/codeql-action/upload-sarif. Empty when not written.
+    value: ${{ steps.run.outputs.sarif-file }}
+  summary-file:
+    description: summary.md, the job summary as a file (e.g. for a pull request comment).
+    value: ${{ steps.run.outputs.summary-file }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      id: python
+      uses: actions/setup-python@v7
+      with:
+        python-version: ${{ inputs.python-version }}
+        update-environment: false
+
+    # Installs the action's own checkout: exactly the version the workflow
+    # pinned with @v1 or @<sha>, not whatever PyPI has.
+    - name: Install findbrokenlinks
+      id: install
+      shell: bash
+      env:
+        PYTHON: ${{ steps.python.outputs.python-path }}
+      run: |
+        if [ "$RUNNER_OS" = "Windows" ]; then
+          echo "::error::findbrokenlinks: Windows runners are not supported, use a Linux or macOS runner"
+          exit 1
+        fi
+        venv="$RUNNER_TEMP/findbrokenlinks-venv"
+        echo "::group::pip install"
+        # -I: the working directory is the user's repository; nothing in it may
+        # shadow a module.
+        "$PYTHON" -I -m venv --clear "$venv"
+        "$venv/bin/python" -I -m pip install --disable-pip-version-check --progress-bar off \
+          "$GITHUB_ACTION_PATH"
+        echo "::endgroup::"
+        "$venv/bin/python" -I -m findbrokenlinks --version
+        echo "python=$venv/bin/python" >> "$GITHUB_OUTPUT"
+
+    - name: Check links
+      id: run
+      shell: bash
+      env:
+        FBL_PYTHON: ${{ steps.install.outputs.python }}
+        INPUT_URL: ${{ inputs.url }}
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_FORMATS: ${{ inputs.formats }}
+        INPUT_ARGS: ${{ inputs.args }}
+        INPUT_OUTPUT_DIR: ${{ inputs.output-dir }}
+        INPUT_SUMMARY: ${{ inputs.summary }}
+        INPUT_ANNOTATIONS: ${{ inputs.annotations }}
+        INPUT_MAX_ANNOTATIONS: ${{ inputs.max-annotations }}
+      run: '"$FBL_PYTHON" -I -m findbrokenlinks.gha'
