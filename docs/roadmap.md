@@ -241,10 +241,16 @@ pip install -i https://test.pypi.org/simple/ --extra-index-url https://pypi.org/
 - для TestPyPI стоит `skip-existing`: перезапуск стабильного релиза после сбоя
   позднего job-а не застрянет на уже загруженной версии.
 
+Ручные шаги выполнены 2026-11-28:
+- pending publishers на PyPI и TestPyPI добавил владелец;
+- environments созданы через API: `pypi` (required reviewer `as-mnt`, без *prevent
+  self-review*) и `testpypi` (без reviewer). Оба разрешают деплой только с тегов
+  `v*.*.*`, так что job из любой ветки ими не воспользуется. Смотреть:
+  https://github.com/as-mnt/findbrokenlinks/settings/environments
+
 Осталось:
-1. Ручные шаги владельца (выше).
-2. `__version__ = "1.0.0rc1"`, коммит в `main`, push тега `v1.0.0rc1`.
-3. Проверка, описанная выше. Плюс в логе `verify` должно быть «environment 'pypi'
+1. `__version__ = "1.0.0rc1"`, коммит в `main`, push тега `v1.0.0rc1`.
+2. Проверка, описанная выше. Плюс в логе `verify` должно быть «environment 'pypi'
    requires a reviewer».
 
 ## Этап 3. Доработки CLI под CI (пара часов)
