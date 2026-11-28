@@ -1,0 +1,320 @@
+# Roadmap: GitHub Action и PyPI
+
+Составлен 2026-11-28. Цель — чтобы findbrokenlinks можно было поставить одной командой
+и подключить в чужой CI одной строкой:
+
+```bash
+pipx install findbrokenlinks
+```
+
+```yaml
+- uses: as-mnt/findbrokenlinks@v1
+  with:
+    url: https://docs.example.org
+```
+
+## Готово, когда
+
+- `pipx install findbrokenlinks` ставит пакет с PyPI, `findbrokenlinks --version` печатает
+  версию релиза.
+- В чистом публичном тестовом репо `uses: as-mnt/findbrokenlinks@v1` пишет сводку в job,
+  валит job на битой ссылке, а SARIF после `upload-sarif` даёт алерты в Code Scanning.
+- Релиз — это `git tag vX.Y.Z && git push origin vX.Y.Z` и одно подтверждение в
+  environment `pypi`. Без токенов в секретах.
+
+## Что нашлось при разборе (2026-11-28)
+
+- Имя `findbrokenlinks` свободно на PyPI и TestPyPI.
+- Тегов нет. Версия `0.1.0` записана дважды: в `pyproject.toml` и в `__init__.py`.
+  Разойдутся при первом же релизе. Флага `--version` у CLI нет.
+- `package-data` ссылается на `templates/*.html.j2` и `*.md.j2`, а каталога `templates/`
+  нет: остаток плана дня 0, jinja2 в итоге не использован.
+- В README относительные ссылки (`LICENSE`, `docs/*.md`): на странице PyPI они
+  сломаются.
+- Exit code `1` означает и «нашлись ошибки», и «упал сам краулер»: необработанное
+  исключение Python тоже даёт `1`. В CI их не различить.
+- SARIF: `informationUri` — заглушка `https://example.local/...`, нет `driver.version`,
+  `shortDescription` правила совпадает с кодом. В `artifactLocation.uri` лежит URL
+  страницы, и Code Scanning такую загрузку отвергает целиком (этап 0). Поэтому README
+  обещал то, что не работает: «SARIF outputs slot into GitHub Code Scanning»
+  (README:49) и «swap `--format junit` for `--format sarif` and upload via
+  `github/codeql-action/upload-sarif`» (README:318). Исправлено в `c7a89d0`: README
+  говорит, что загрузка пока не работает.
+- `/` и `/index.html` обходятся как две разные страницы, и находки с главной
+  задваиваются. Видно на фикстуре этапа 0: `about.html` ссылается на `index.html`.
+- Одна битая ссылка в футере сайта на 7800 страниц даёт 7800 находок. В Code Scanning это
+  7800 алертов. В `grouped-json` эта проблема уже решена, в SARIF ещё нет.
+- `tests/fixtures/` пуст: для самопроверки Action нужен статический сайт-фикстура.
+
+## Решения за владельцем
+
+Принято 2026-11-28:
+
+1. **Состав:** полный вариант — PyPI + TestPyPI + Action. Вариант «только GitHub Release
+   + `pip install git+…`» отклонён: пакет нужен и вне GitHub, например в GitLab CI.
+2. **Версии:** первый релиз сразу `1.0.0`, вместе с Action и плавающим тегом `v1`.
+   Промежуточного `0.2.0` на PyPI нет. Релизный пайплайн обкатываем на кандидатах
+   `1.0.0rcN`, они уходят только на TestPyPI (этап 2).
+3. **Marketplace:** не листим. Action подключается через `uses:` без Marketplace.
+   Правило «в репо action-а нет workflow-файлов» поэтому не мешает.
+4. **Публикация на PyPI** — только после ручного подтверждения: required reviewer
+   в environment `pypi`. Загруженную версию на PyPI нельзя перезалить.
+5. **Группировка в SARIF — по умолчанию**, ключ цели — `final_url`, как в `grouped-json`
+   и в выходе `broken-targets` (принято по итогам этапа 0). Почему:
+   - одна битая ссылка в футере не должна давать 7800 алертов;
+   - Code Scanning принимает до 25 000 результатов на run, а если их больше, оставляет
+     только 5 000 по severity. На большом сайте без группировки данные молча теряются;
+   - все алерты висят на одной строке файла-якоря, и различает их только сообщение;
+   - меняющийся счётчик в сообщении идентичность алерта не ломает (прогон 5).
+
+   Флаг для прежнего поведения — по желанию, необходимости в нём спайк не показал.
+6. **`authors` в pyproject** остаётся «findbrokenlinks contributors», без имени.
+
+## Этап 0. Спайк SARIF (≈30 мин)
+
+В отдельной ветке загрузить через `github/codeql-action/upload-sarif` текущий SARIF
+с краула фикстуры и посмотреть:
+
+- примет ли Code Scanning `https://` в `artifactLocation.uri` или отвергнет загрузку;
+- как выглядит алерт, если принял;
+- стабильны ли алерты между двумя прогонами (без своих `partialFingerprints`).
+
+Если не принял или выглядит плохо, план на этап 5: результаты крепятся к файлу
+репозитория из `--sarif-anchor PATH` (например `mkdocs.yml`), URL уходит в `message` и
+`logicalLocations`.
+
+### Результаты (2026-11-28)
+
+Ветка `spike/sarif`, workflow `sarif-spike.yml`, `github/codeql-action/upload-sarif@v4`
+(4.39.5), пять прогонов. Фикстура: две страницы ссылаются на отсутствующую
+`missing.html`, одна — на закрытый порт (`NETWORK_ERROR`). Варианты одного и того же
+краула загружались под разными `category`. Вариант `anchor` — запасной план:
+`artifactLocation.uri: README.md`, `region.startLine: 1`, URL в `message`.
+
+1. **Code Scanning отвергает загрузку целиком, если в `artifactLocation.uri` стоит
+   `http://` или `https://`.** Анализ создаётся с `results_count: 0` и ошибкой
+   `SARIF URI scheme "https" did not match the checkout URI scheme "file"` на каждый
+   результат, шаг `upload-sarif` падает. Документация: «If there is a mismatch between
+   the URI scheme for the source root and one or more of the absolute URIs, the upload
+   is rejected». Текущий SARIF в Code Scanning не загрузить.
+2. **Запасной план работает.** Каждому результату — свой алерт. В заголовке алерта
+   стоит `shortDescription` правила (сейчас голый код `HTTP_ERROR`). Ниже — сниппет
+   строки 1 якоря и наше сообщение. `full_description`, `help`, `tool.version` пустые.
+3. **Собственные ключи в `partialFingerprints` игнорируются.** Code Scanning учитывает
+   только `primaryLocationLineHash` (документация: «Code scanning only uses the
+   `primaryLocationLineHash`»). Если ключа нет, `upload-sarif` считает его по тексту
+   строки якоря. Ключ `findbrokenlinks/v1` ни на что не повлиял: варианты с ним и без
+   него делили одни и те же алерты.
+4. **Без своего `primaryLocationLineHash` алерты стабильны, только пока не меняется
+   строка якоря.** Новый коммит без правок даёт те же номера (прогон 2). Результаты на
+   одной строке не схлопываются, сервер различает их по чему-то ещё. Правка строки 1
+   `README.md` закрыла все алерты и открыла их заново под новыми номерами (прогон 3).
+5. **Со своим хешем в `primaryLocationLineHash` алерты стабильны.** После правки строки
+   якоря и смены текста всех сообщений номера сохранились, а сообщение обновилось на
+   месте. Алерт по убранной ссылке перешёл в `fixed`, новых алертов нет (прогон 5).
+
+Прогоны:
+[1](https://github.com/as-mnt/findbrokenlinks/actions/runs/46100995269) — отказ
+http/https и первый anchor;
+[2](https://github.com/as-mnt/findbrokenlinks/actions/runs/46101166515) — стабильность;
+[3](https://github.com/as-mnt/findbrokenlinks/actions/runs/46101336014) — правка якоря;
+[4](https://github.com/as-mnt/findbrokenlinks/actions/runs/46101529477) — свой хеш, новая
+база;
+[5](https://github.com/as-mnt/findbrokenlinks/actions/runs/46101650699) — стабильность
+своего хеша.
+
+Ограничения из той же документации, важные для этапа 5: 25 000 результатов на run (при
+превышении остаются 5 000 по severity), 10 MB на gzip-файл; из `locations` берётся
+только первый элемент.
+
+Не проверено:
+- что будет, если якорного файла нет в репо;
+- как алерт на `якорь:1` выглядит в PR. По документации алерт показывается в PR, только
+  если его строки попали в diff.
+
+## Этап 1. Пакет, готовый к PyPI (вечер)
+
+- `pyproject.toml`:
+  - `dynamic = ["version"]` из `findbrokenlinks.__version__` (один источник версии);
+  - `readme = "README.md"`, `license = "MIT"` + `license-files` (PEP 639, поднять
+    `setuptools>=77`);
+  - `[project.urls]` (Homepage, Issues, Changelog), `classifiers`, `keywords`;
+  - убрать мёртвые `templates/*.j2` из `package-data`.
+- CLI: `--version`.
+- README: абсолютные ссылки на GitHub вместо относительных, установка через
+  `pip`/`pipx`, бейдж PyPI. Обещание загрузки SARIF в Code Scanning уже убрано
+  (`c7a89d0`); вернуть пример загрузки на этапе 6, когда этап 5 её починит.
+- `CHANGELOG.md` в формате Keep a Changelog, начиная с `0.1.0`.
+- CI: job `package`: `python -m build` → `twine check --strict dist/*` → установка wheel
+  в чистый venv → `findbrokenlinks --version` и smoke-краул фикстуры. Это ловит
+  пропавшие в wheel `patterns/*.yaml`, чего editable-установка в текущем CI не видит.
+  Версии actions поднять до работающих на Node 24: на `checkout@v4`, `setup-python@v5`,
+  `upload-artifact@v4` раннер уже предупреждает, что Node 20 устарел (этап 0).
+- Фикстура `tests/fixtures/site/`: `index.html` со ссылками на существующую страницу,
+  отсутствующую страницу и картинку. Сервер — `python -m http.server`, без внешней сети.
+  Заготовка есть в ветке `spike/sarif`. Явных ссылок на `index.html` не ставить: `/` и
+  `/index.html` обходятся как разные страницы, и «ровно одна ошибка» превратится в две.
+- Когда фикстура заберёт что нужно, удалить ветку `spike/sarif` и её анализы Code
+  Scanning (15 тестовых алертов на этой ветке).
+
+**Проверка:** `make check` зелёный; wheel из `dist/` ставится в пустой venv, и краул
+фикстуры находит ровно одну ошибку.
+
+## Этап 2. Релизный пайплайн и репетиция на TestPyPI (пара часов)
+
+`.github/workflows/release.yml` на push тега `v*.*.*`. Тег кандидата (`v1.0.0rc1`,
+версия по PEP 440) проходит только шаги 1–3: сборку и TestPyPI. Стабильный тег проходит
+все шаги.
+
+1. `verify`: тег совпадает с `__version__`, иначе стоп.
+2. `build`: собрать один раз, `dist/` положить в артефакт.
+3. `testpypi`: environment `testpypi`, `permissions: id-token: write`,
+   `pypa/gh-action-pypi-publish` с `repository-url` TestPyPI.
+4. `pypi`: `needs: testpypi`, environment `pypi` с ручным подтверждением владельцем, тот
+   же action. Trusted publishing: токенов в секретах нет.
+5. `github-release`: `gh release create` с файлами из `dist/` и секцией CHANGELOG.
+6. `major-tag`: для стабильных релизов `>=1.0.0` передвинуть `vN` на новый тег.
+
+Один раз руками (делает владелец, это его аккаунты):
+
+- PyPI и TestPyPI → «pending publisher»: владелец `as-mnt`, репо `findbrokenlinks`,
+  workflow `release.yml`, environment `pypi` / `testpypi`;
+- в настройках репо создать environments `pypi` (required reviewer — владелец)
+  и `testpypi`;
+- по желанию — ruleset, защищающий теги `v*` от удаления и перезаписи (кроме `v1`).
+
+**Проверка:** по тегу `v1.0.0rc1` пакет появился на TestPyPI, а на PyPI ничего не ушло.
+В чистом окружении работает установка:
+
+```bash
+pip install -i https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ \
+    findbrokenlinks==1.0.0rc1
+```
+
+Зависимости (httpx и прочие) берутся с настоящего PyPI: на TestPyPI их нет. Каждая
+следующая репетиция — новый `rcN`, потому что TestPyPI тоже не даёт перезалить версию.
+
+## Этап 3. Доработки CLI под CI (пара часов)
+
+- `--fail-on {error,warning,never}`, по умолчанию `error`: нынешнее поведение не
+  меняется. Работает и в streaming-пути (`_run_streaming`).
+- Коды выхода: `0` — нет находок на пороге и выше; `1` — есть; `2` — ошибка аргументов
+  (argparse уже так делает); `3` — внутренняя ошибка краулера (обернуть `main`).
+- Тесты на каждый код выхода и на `--fail-on` в обоих путях: batch и streaming.
+
+## Этап 4. GitHub Action (вечер)
+
+Composite action в корне репо (`action.yml`) плюс модуль `findbrokenlinks.gha` со всей
+логикой. В YAML только установка, всё остальное — в Python, который покрыт pytest.
+
+Шаги `action.yml`:
+
+1. `actions/setup-python` с `update-environment: false`: не трогает PATH и Python
+   пользовательского job-а, отдаёт `python-path`.
+2. venv в `$RUNNER_TEMP`, `pip install "$GITHUB_ACTION_PATH"`. Ставится ровно та версия,
+   на которую пользователь указал в `@v1` / `@sha`; PyPI на этом шаге не нужен.
+3. `python -m findbrokenlinks.gha`: собирает argv, запускает краул, пишет outputs,
+   сводку и аннотации, возвращает код выхода.
+
+Входы передаются только через `env:`, без подстановки `${{ inputs.* }}` в `run:`, чтобы не
+было script injection. Для `run`-шагов composite action `INPUT_*` сам не выставляет —
+пробрасываем явно.
+
+| Вход | По умолчанию | Что |
+|---|---|---|
+| `url` | — | стартовый URL (обязательный) |
+| `mode` | `internal+external` | как `--mode` |
+| `fail-on` | `error` | как `--fail-on` |
+| `formats` | `''` | дополнительные форматы; `grouped-json` и `sarif` пишутся всегда |
+| `args` | `''` | прочие флаги CLI, разбираются `shlex.split` |
+| `output-dir` | `$RUNNER_TEMP/findbrokenlinks` | куда писать отчёты |
+| `python-version` | `3.12` | Python для venv action-а |
+| `summary` | `true` | писать сводку в `$GITHUB_STEP_SUMMARY` |
+| `annotations` | `true` | печатать `::error` / `::warning` |
+| `max-annotations` | `10` | сколько аннотаций выводить |
+
+| Выход | Что |
+|---|---|
+| `exit-code` | код выхода CLI |
+| `errors`, `warnings` | число находок по severity |
+| `broken-targets` | число различных `final_url` с ошибкой |
+| `report-dir`, `sarif-file` | пути для `upload-artifact` / `upload-sarif` |
+
+- **Сводка** строится из `grouped-json`: итоги по контролям и топ-N битых целей с примерами
+  страниц-источников. Размер ограничиваем: у `$GITHUB_STEP_SUMMARY` лимит 1 MiB на шаг.
+- **Аннотации** — только топ-N по группам: GitHub показывает ограниченное число аннотаций
+  на шаг (точный лимит проверить на этапе 4), остальное есть в сводке.
+- **SARIF action сам не загружает**: для этого нужен `security-events: write`, а
+  в приватных репо — ещё и GitHub Code Security. Пример загрузки — в README.
+- **`category` для `upload-sarif`** в примерах — отдельная на каждый сайт, например
+  `findbrokenlinks/<host>`. Новая загрузка закрывает алерты своей категории, которых в
+  ней нет (этап 0, прогоны 3 и 5). Поэтому два сайта в одной категории закрывали бы
+  алерты друг друга. Это вывод из наблюдений, отдельно не проверялось.
+
+**Самопроверка:** `.github/workflows/action.yml` на PR: поднять фикстуру
+`python -m http.server`, вызвать `uses: ./` и проверить:
+
+- `errors == 1`, а шаг упал при `fail-on: error`;
+- шаг зелёный при `fail-on: never`;
+- сводка непустая, `sarif-file` существует.
+
+Матрица `ubuntu-latest` и `macos-latest`.
+
+## Этап 5. SARIF для Code Scanning (пара часов)
+
+По итогам этапа 0 (подробности — в его результатах):
+
+- **Location:** `--sarif-anchor PATH`, файл репозитория (например `mkdocs.yml`). Все
+  результаты крепятся к его строке 1 (`region.startLine: 1`), URL цели и страницы —
+  в `message` и `logicalLocations`. URL в `artifactLocation.uri` Code Scanning
+  отвергает. В action — вход `sarif-anchor`.
+- **Отпечаток** пишется именно в ключ `partialFingerprints.primaryLocationLineHash`.
+  Другие ключи Code Scanning игнорирует. Если этого ключа нет, `upload-sarif` хеширует
+  строку якоря, и любая её правка переоткрывает все алерты. В отпечаток идут правило и
+  цель. Страница-источник входит в отпечаток только без группировки, а текст сообщения
+  не входит никогда.
+- **Группировка по умолчанию** (решение 5) — один результат на пару `ruleId` +
+  `final_url`. Страницы-источники — выборка в `relatedLocations` и счётчик в сообщении.
+  Различные `link_url`, приведшие к этой цели, тоже в сообщении. Тот же ключ, что в
+  `grouped-json` и `broken-targets` (этап 4), чтобы три места не расходились.
+- `informationUri` → `https://github.com/as-mnt/findbrokenlinks`, `driver.version`; у
+  правил человекочитаемые `shortDescription`, `fullDescription`, `help`.
+- Открытый вопрос: что делать без `--sarif-anchor` — оставить нынешний вид для прочих
+  потребителей SARIF или требовать флаг.
+- Тесты: отпечаток не зависит от текста сообщения и от содержимого якоря; при
+  группировке результатов не больше, чем различных целей.
+
+## Этап 6. Документация и 1.0.0 (час)
+
+- README, раздел «GitHub Action», три примера:
+  1. проверка опубликованного сайта по расписанию (`schedule`);
+  2. сайт документации, собранный в том же job: `mkdocs build`, затем
+     `python -m http.server` в фоне, затем `uses:` на `http://localhost:8000` — основной
+     сценарий;
+  3. загрузка SARIF в Code Scanning с нужными `permissions`.
+- `docs/context.md`: дописать про `gha`, коды выхода и релизный процесс.
+- Тег `v1.0.0` → TestPyPI → PyPI (после ручного подтверждения) → GitHub Release → `v1`.
+
+## Оценка
+
+Этап 0 — 30 мин; этап 1 — вечер; этапы 2 и 3 — вечер; этапы 4–6 — вечер. Итого 2–3 вечера.
+Раз первый релиз — сразу `1.0.0`, на PyPI пакет появится только на этапе 6. Промежуточный
+результат — кандидат `1.0.0rc1` на TestPyPI после этапа 2.
+
+## Вне рамок
+
+- Листинг в GitHub Marketplace (решено 2026-11-28) и `branding` в `action.yml` для него.
+
+- Привязка находок к исходникам (Markdown → URL) для аннотаций прямо в diff PR.
+- Docker-образ на GHCR.
+- Проверка только изменённых в PR страниц.
+
+## Источники
+
+- Требования Marketplace к репо action-а: [GitHub Docs](https://docs.github.com/en/enterprise-cloud@latest/actions/how-tos/create-and-publish-actions/publish-in-github-marketplace);
+  мнение, что правило о workflow-файлах не применяется: [Antora build-action](https://antora-supplemental.github.io/antora-build-action/manual/1.0/publishing-marketplace.html).
+- Разрешение путей в SARIF для Code Scanning: [GitHub Docs, SARIF support](https://docs.github.com/en/enterprise-server@3.14/code-security/reference/code-scanning/sarif-support-for-code-scanning);
+  проблемы результатов без файла: [ossf/scorecard-action#1149](https://github.com/ossf/scorecard-action/issues/1149).
+- Отказ при несовпадении URI-схемы, «only uses the `primaryLocationLineHash`», лимиты
+  SARIF: [GitHub Docs, SARIF support](https://docs.github.com/en/code-security/reference/code-scanning/sarif-support-for-code-scanning)
+  (проверено 2026-11-28, этап 0).
