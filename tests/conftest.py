@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import socket
 import threading
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 import uvicorn
@@ -279,3 +282,26 @@ def live_server():
     yield base
     thread.server.should_exit = True
     thread.join(timeout=2)
+
+
+# ----- static fixture site (tests/fixtures/site) ----- #
+
+FIXTURE_SITE = Path(__file__).parent / "fixtures" / "site"
+
+
+class _QuietStaticHandler(SimpleHTTPRequestHandler):
+    def log_message(self, format, *args):
+        pass
+
+
+@pytest.fixture(scope="session")
+def fixture_site():
+    """Serve tests/fixtures/site with the stdlib server, the same one CI and the
+    GitHub Action self-test use (python -m http.server)."""
+    handler = functools.partial(_QuietStaticHandler, directory=str(FIXTURE_SITE))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{server.server_address[1]}/"
+    server.shutdown()
+    server.server_close()
