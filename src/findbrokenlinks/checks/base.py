@@ -29,6 +29,11 @@ class CheckContext:
 class Check(ABC):
     code: ClassVar[str]
     severity: ClassVar[Severity] = "error"
+    # Human-readable rule text, used by the sarif report (Code Scanning shows
+    # it next to each alert). Optional: empty falls back to the code.
+    title: ClassVar[str] = ""  # a short phrase: "Link returns an HTTP error"
+    description: ClassVar[str] = ""  # when the check fires
+    help: ClassVar[str] = ""  # what to do about it
 
     @abstractmethod
     def evaluate(

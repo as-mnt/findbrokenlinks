@@ -17,7 +17,7 @@ import yaml
 
 import findbrokenlinks.cli as cli
 import findbrokenlinks.crawler as crawler_mod
-from findbrokenlinks import gha
+from findbrokenlinks import gha, targets
 from findbrokenlinks.models import FetchResult, Finding, Issue, LinkRef
 from findbrokenlinks.reporters.base import get_reporter
 
@@ -197,6 +197,7 @@ def test_args_are_split_like_a_shell():
         ("--mode page", "mode"),
         ("--mode internal+external", "mode"),  # even the default: it would override the input
         ("--fail-on never", "fail-on"),
+        ("--sarif-anchor README.md", "sarif-anchor"),
     ],
 )
 def test_args_must_not_set_what_an_input_sets(args, input_name):
@@ -231,6 +232,63 @@ def test_argv_puts_the_url_after_double_dash():
     assert argv[-2:] == ["--", "-v"]
     assert argv[argv.index("--output-dir") + 1] == "/r/{{x}}"  # {x} after the CLI expands it
     assert argv[argv.index("--depth") + 1] == "2"
+
+
+WORKFLOW = {
+    "GITHUB_REPOSITORY": "owner/repo",
+    "GITHUB_WORKFLOW_REF": "owner/repo/.github/workflows/links.yml@refs/heads/main",
+}
+
+
+def test_sarif_anchor_defaults_to_the_workflow_file():
+    inputs = gha.read_inputs({"INPUT_URL": "https://site.test/", **WORKFLOW})
+    assert inputs.sarif_anchor == ".github/workflows/links.yml"
+    argv = inputs.argv()
+    assert argv[argv.index("--sarif-anchor") + 1] == ".github/workflows/links.yml"
+
+
+def test_sarif_anchor_input_wins():
+    env = {"INPUT_URL": "https://site.test/", "INPUT_SARIF_ANCHOR": "mkdocs.yml", **WORKFLOW}
+    assert gha.read_inputs(env).sarif_anchor == "mkdocs.yml"
+
+
+@pytest.mark.parametrize(
+    "ref",
+    [
+        "",  # a local run
+        "other/repo/.github/workflows/links.yml@refs/heads/main",  # not this repository
+        "owner/repo/@refs/heads/main",
+    ],
+)
+def test_no_sarif_anchor_when_the_workflow_file_is_unknown(ref):
+    env = {"INPUT_URL": "https://site.test/", "GITHUB_REPOSITORY": "owner/repo",
+           "GITHUB_WORKFLOW_REF": ref}
+    inputs = gha.read_inputs(env)
+    assert inputs.sarif_anchor is None
+    assert "--sarif-anchor" not in inputs.argv()
+
+
+def test_warns_on_actions_when_the_sarif_has_no_anchor(fixture_site, tmp_path):
+    env = _env(tmp_path, url=fixture_site, args="--rate-limit 0")
+    env["GITHUB_ACTIONS"] = "true"
+    _, outputs, stdout = _run(env)
+    assert "::warning::findbrokenlinks: cannot tell this workflow's file" in stdout
+    sarif = json.loads(Path(outputs["sarif-file"]).read_text(encoding="utf-8"))
+    location = sarif["runs"][0]["results"][0]["locations"][0]["physicalLocation"]
+    assert location["artifactLocation"]["uri"] == fixture_site  # by URL
+
+
+def test_sarif_of_a_run_is_anchored_to_the_workflow(fixture_site, tmp_path):
+    env = _env(tmp_path, url=fixture_site, args="--rate-limit 0") | WORKFLOW
+    env["GITHUB_ACTIONS"] = "true"
+    _, outputs, stdout = _run(env)
+    assert "::warning" not in stdout
+    sarif = json.loads(Path(outputs["sarif-file"]).read_text(encoding="utf-8"))
+    location = sarif["runs"][0]["results"][0]["locations"][0]["physicalLocation"]
+    assert location == {
+        "artifactLocation": {"uri": ".github/workflows/links.yml"},
+        "region": {"startLine": 1},
+    }
 
 
 # ---------- runs on tests/fixtures/site ----------
@@ -519,7 +577,7 @@ def test_summary_escapes_markdown_in_urls():
 def test_summary_size_is_bounded():
     # Many targets with URLs over MAX_URL_CHARS, each linked from more pages and
     # under more URLs than the summary shows.
-    long = "x" * (3 * gha.MAX_URL_CHARS)
+    long = "x" * (3 * targets.MAX_URL_CHARS)
     findings = [
         _finding(f"https://site.test/{i}/{long}", link=f"https://site.test/{i}/{j}/{long}",
                  source=f"https://site.test/page{j}/{long}")

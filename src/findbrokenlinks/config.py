@@ -46,6 +46,9 @@ class Config:
     formats: list[str] = field(default_factory=lambda: ["tsv"])
     output_path: Path | None = None
     output_dir: Path | None = None
+    # sarif: the repository file (relative path) every result is attached to,
+    # at line 1. GitHub Code Scanning rejects results located by URL.
+    sarif_anchor: str | None = None
 
     verbose: bool = False
     log_file: Path | None = None

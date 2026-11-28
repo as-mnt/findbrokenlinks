@@ -7,7 +7,7 @@ import re
 import sys
 import traceback
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TextIO
 from urllib.parse import urlsplit
 
@@ -155,6 +155,18 @@ def _http_url(value: str) -> str:
     raise argparse.ArgumentTypeError(
         f"expected an http:// or https:// URL with a host, got {value!r}{hint}"
     )
+
+
+def _repo_path(value: str) -> str:
+    """--sarif-anchor: a file of the repository, as a POSIX path relative to its
+    root. Code Scanning resolves it against the checkout; a URL or an absolute
+    path would not name a repository file."""
+    path = PurePosixPath(value)
+    if not value or "://" in value or path.is_absolute() or ".." in path.parts:
+        raise argparse.ArgumentTypeError(
+            f"expected a file path relative to the repository root, got {value!r}"
+        )
+    return str(path)
 
 
 def _existing_file(value: str) -> Path:
@@ -306,6 +318,16 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
 
+    g.add_argument(
+        "--sarif-anchor",
+        type=_repo_path,
+        default=None,
+        metavar="PATH",
+        help="sarif: attach every result to line 1 of this repository file, relative to "
+        "the repository root (e.g. mkdocs.yml). Needed for GitHub Code Scanning, which "
+        "rejects results located by URL.",
+    )
+
     p.add_argument("-v", "--verbose", action="store_true")
     p.add_argument("--log-file", type=Path, default=None)
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -352,6 +374,7 @@ def _config_from_args(args: argparse.Namespace) -> Config:
         formats=formats,
         output_path=args.output,
         output_dir=args.output_dir,
+        sarif_anchor=args.sarif_anchor,
         verbose=args.verbose,
         log_file=args.log_file,
     )
@@ -375,14 +398,14 @@ def _write_batch_outputs(config: Config, findings) -> None:
         assert config.output_dir is not None
         config.output_dir.mkdir(parents=True, exist_ok=True)
         for fmt in config.formats:
-            reporter = get_reporter(fmt)
+            reporter = get_reporter(fmt, config)
             data = reporter.render(findings)
             dst = config.output_dir / report_file_name(fmt)
             dst.write_text(data, encoding="utf-8")
             print(f"wrote {dst}", file=sys.stderr)
         return
 
-    reporter = get_reporter(config.formats[0])
+    reporter = get_reporter(config.formats[0], config)
     data = reporter.render(findings)
     if config.output_path:
         config.output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -453,7 +476,7 @@ def _run(config: Config, fail_on: str) -> int:
 
     # Streaming path: single streamable format → write incrementally as findings appear.
     if len(config.formats) == 1:
-        reporter = get_reporter(config.formats[0])
+        reporter = get_reporter(config.formats[0], config)
         if reporter.streaming:
             failing = _run_streaming(config, reporter, fail_on, internal_errors)
             return _exit_code(failing, internal_errors)

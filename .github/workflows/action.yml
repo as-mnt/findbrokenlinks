@@ -105,6 +105,17 @@ jobs:
           results = json.load(open(sys.argv[1], encoding="utf-8"))["runs"][0]["results"]
           assert len(results) == 1, f"expected one SARIF result, got {len(results)}"
           print("ok: one SARIF result")
+          # Anchored to the workflow file by default (GITHUB_WORKFLOW_REF), with
+          # its own fingerprint: what Code Scanning needs.
+          location = results[0]["locations"][0]["physicalLocation"]
+          expected = {
+              "artifactLocation": {"uri": ".github/workflows/action.yml"},
+              "region": {"startLine": 1},
+          }
+          assert location == expected, location
+          fingerprint = results[0]["partialFingerprints"]["primaryLocationLineHash"]
+          assert len(fingerprint) == 64, fingerprint
+          print(f"ok: anchored to {location['artifactLocation']['uri']}:1, fingerprint {fingerprint[:16]}")
           PY
           echo "--- summary.md"
           cat "$FAIL_SUMMARY"

@@ -36,6 +36,15 @@ class Soft404ProbeCheck(Check):
 
     code = "SOFT_404_PROBE"
     severity = "warning"
+    title = "Soft 404: same as the site's not-found page"
+    description = (
+        "The target answers 2xx with the same body as an address that cannot exist on that "
+        "host."
+    )
+    help = (
+        "Fix the link or remove it. On a single-page application, which serves the same page "
+        "for every address, this fires everywhere: turn it off with --no-soft404-probe."
+    )
 
     def evaluate(self, link: LinkRef, fetch: FetchResult, ctx: CheckContext) -> Issue | None:
         if fetch.status is None or fetch.status >= 300 or fetch.status < 200:

@@ -18,6 +18,9 @@ The first public release will be 1.0.0, on PyPI and as a GitHub Action.
   Usage documentation and the `v1` tag come with 1.0.0.
 - `grouped-json`: `issue_code_counts` in every group, how many of its findings
   carry each check code.
+- `--sarif-anchor PATH`: attach every SARIF result to line 1 of a repository
+  file, which GitHub Code Scanning requires; the URLs go into the message. The
+  Action's `sarif-anchor` input defaults to the file of the running workflow.
 - `--fail-on {error,warning,never}`: the lowest severity that makes the exit
   code 1. The default, `error`, keeps the previous behavior.
 - Exit code 3 when the crawl failed or is incomplete: a crash, or a URL the
@@ -47,6 +50,12 @@ The first public release will be 1.0.0, on PyPI and as a GitHub Action.
 
 ### Changed
 
+- SARIF has one result per check and target (`final_url`) instead of one per
+  link and page: a broken footer link is one alert. Source pages are a count
+  and a sample. Each result carries `partialFingerprints.primaryLocationLineHash`
+  made of the check and the target, so Code Scanning keeps an alert across runs
+  whatever its message says. The tool reports its version and project URL, and
+  each rule a title, a description and help.
 - The default `User-Agent` is `findbrokenlinks/<version>
   (+https://github.com/as-mnt/findbrokenlinks)` instead of a placeholder.
 - Responses are streamed. Binary bodies (PDF, archives, images) are not

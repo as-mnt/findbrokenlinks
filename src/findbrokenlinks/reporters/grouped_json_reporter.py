@@ -6,20 +6,8 @@ thousands of findings (one per page that includes the template). This reporter
 collapses those into one record per ``final_url`` with the source-page list
 preserved as a count plus a small sample.
 
-Aggregation rules (a single ``final_url`` can be reached from multiple
-different request URLs with different statuses, redirect chains, and checks):
-
-- ``severity`` is the **worst** observed severity across the group
-- ``severity_distribution`` counts how many findings landed in each bucket
-- ``statuses`` is a histogram of HTTP status codes (``"null"`` key for
-  network failures)
-- ``issue_codes`` / ``issue_messages`` are the **union** across the group,
-  deduplicated and sorted
-- ``issue_code_counts`` says how many findings of the group carry each code. A
-  finding can carry several codes, so these may add up to more than
-  ``occurrences``
-- ``max_redirect_chain_length`` is the longest chain seen
-- ``errors`` and ``content_types`` are distinct non-null values
+The grouping and the aggregation rules live in :mod:`findbrokenlinks.targets`,
+shared with SARIF and the GitHub Action.
 
 Output shape::
 
@@ -59,18 +47,10 @@ templates surface first.
 from __future__ import annotations
 
 import json
-from collections import Counter, defaultdict
-from collections.abc import Sequence
 
 from findbrokenlinks.models import Finding
 from findbrokenlinks.reporters.base import Reporter, register
-
-_SAMPLE_SIZE = 5
-_SEVERITY_RANK = {"info": 0, "warning": 1, "error": 2}
-
-
-def _worst_severity(severities: Sequence[str]) -> str:
-    return max(severities, key=lambda s: _SEVERITY_RANK.get(s, -1)) if severities else "info"
+from findbrokenlinks.targets import group_by_target, target_record
 
 
 @register
@@ -79,11 +59,7 @@ class GroupedJsonReporter(Reporter):
     file_ext = "json"
 
     def render(self, findings: list[Finding]) -> str:
-        groups: dict[str, list[Finding]] = defaultdict(list)
-        for f in findings:
-            groups[f.fetch.final_url].append(f)
-
-        records = [self._record(final_url, group) for final_url, group in groups.items()]
+        records = [target_record(url, group) for url, group in group_by_target(findings).items()]
         records.sort(key=lambda r: -r["occurrences"])
 
         by_severity = {"error": 0, "warning": 0, "info": 0}
@@ -104,52 +80,3 @@ class GroupedJsonReporter(Reporter):
             "groups": records,
         }
         return json.dumps(payload, indent=2, ensure_ascii=False)
-
-    @staticmethod
-    def _record(final_url: str, group: list[Finding]) -> dict:
-        source_pages = sorted({f.link.source_page for f in group})
-        link_urls = sorted({f.link.url for f in group})
-
-        severities: list[str] = [f.worst_severity for f in group]
-        severity_distribution: Counter[str] = Counter(severities)
-        statuses: Counter[str] = Counter()
-        for f in group:
-            # JSON object keys must be strings; preserve the None case as "null"
-            # so a network-error group is still distinguishable from a real 0.
-            statuses[str(f.fetch.status) if f.fetch.status is not None else "null"] += 1
-
-        issue_code_counts: Counter[str] = Counter()
-        issue_messages: set[str] = set()
-        for f in group:
-            # A set: a finding counts once per code even if a check repeats it.
-            issue_code_counts.update({issue.code for issue in f.issues})
-            issue_messages.update(issue.message for issue in f.issues)
-
-        max_chain = max(
-            (max(0, len(f.fetch.redirect_chain) - 1) for f in group),
-            default=0,
-        )
-        errors = sorted({f.fetch.error for f in group if f.fetch.error})
-        content_types = sorted({f.fetch.content_type for f in group if f.fetch.content_type})
-
-        return {
-            "final_url": final_url,
-            "occurrences": len(group),
-            "distinct_source_pages": len(source_pages),
-            "distinct_link_urls": len(link_urls),
-            "severity": _worst_severity(severities),
-            "severity_distribution": {
-                # stable order matching summary's by_severity for easy reading
-                sev: severity_distribution.get(sev, 0)
-                for sev in ("error", "warning", "info")
-            },
-            "statuses": dict(sorted(statuses.items())),
-            "issue_codes": sorted(issue_code_counts),
-            "issue_code_counts": dict(sorted(issue_code_counts.items())),
-            "issue_messages": sorted(issue_messages),
-            "max_redirect_chain_length": max_chain,
-            "errors": errors,
-            "content_types": content_types,
-            "source_pages_sample": source_pages[:_SAMPLE_SIZE],
-            "link_urls_sample": link_urls[:_SAMPLE_SIZE],
-        }

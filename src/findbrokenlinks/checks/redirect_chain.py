@@ -8,6 +8,11 @@ from findbrokenlinks.models import FetchResult, Issue, LinkRef
 class RedirectChainCheck(Check):
     code = "REDIRECT_CHAIN"
     severity = "warning"
+    title = "Long redirect chain"
+    description = (
+        "Reaching the target takes at least --redirect-chain-threshold redirects (default 3)."
+    )
+    help = "Link to the final address directly."
 
     def evaluate(self, link: LinkRef, fetch: FetchResult, ctx: CheckContext) -> Issue | None:
         hops = len(fetch.redirect_chain) - 1  # chain includes final URL

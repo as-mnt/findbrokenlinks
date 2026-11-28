@@ -68,6 +68,12 @@ def _extract_targets(body: str) -> dict[str, str]:
 class Soft404PatternCheck(Check):
     code = "SOFT_404_PATTERN"
     severity = "warning"
+    title = "Soft 404: the page says it was not found"
+    description = (
+        'The target answers 200 OK, but its title, heading, text or HTML matches a known "page '
+        'not found" pattern.'
+    )
+    help = "Fix the link or remove it. The server should answer 404 for a missing page."
 
     def evaluate(self, link: LinkRef, fetch: FetchResult, ctx: CheckContext) -> Issue | None:
         if fetch.status is None or fetch.status >= 400:

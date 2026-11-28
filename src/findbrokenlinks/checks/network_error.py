@@ -38,6 +38,16 @@ _WARNING_MESSAGES: dict[str, str] = {
 class NetworkErrorCheck(Check):
     code = "NETWORK_ERROR"
     severity = "error"
+    title = "Link target unreachable"
+    description = (
+        "The request failed before any HTTP response: DNS lookup, connection, TLS or timeout "
+        "(error). As a warning: the server sends an incomplete TLS certificate chain, without "
+        "the intermediate CA, and the page was crawled with verification relaxed."
+    )
+    help = (
+        "Check that the host exists and answers. For an incomplete chain, configure the server "
+        "to send the full chain (fullchain.pem)."
+    )
 
     def evaluate(self, link: LinkRef, fetch: FetchResult, ctx: CheckContext) -> Issue | None:
         if fetch.error is not None:

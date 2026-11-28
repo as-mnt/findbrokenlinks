@@ -32,7 +32,7 @@
 - ✅ Plugin auto-discovery: новый check/reporter = файл с `@register`, `__init__.py` править не нужно
 - ✅ Makefile с целями для setup / test / lint / типовых запусков (`run-jsonl`, `run-grouped`,
   `check` = CI gate, `package` = проверка wheel)
-- ✅ 279 тестов (юнит + интеграционные на локальном Starlette и на статической фикстуре
+- ✅ 307 тестов (юнит + интеграционные на локальном Starlette и на статической фикстуре
   `tests/fixtures/site/`), все зелёные
 - ✅ GitHub Actions CI: Python 3.11/3.12/3.13 + ruff + **blocking** mypy + job `package`
   (build → `twine check --strict` → wheel в чистом venv → smoke-краул фикстуры)
@@ -80,6 +80,7 @@ findbrokenlinks/
 │   ├── rate_limiter.py                 # token bucket, NoopLimiter
 │   ├── robots.py                       # async-обёртка над urllib.robotparser
 │   ├── scope.py                        # нормализация URL и фильтр по режиму
+│   ├── targets.py                      # цель = final_url: группировка, запись группы, описание
 │   ├── extractors/
 │   │   ├── base.py                     # ABC Extractor
 │   │   └── html.py                     # bs4: <a>/<img>/<script>/<link> + <base href>
@@ -101,8 +102,8 @@ findbrokenlinks/
 │   │   ├── html_reporter.py            # batch (группировка по source_page)
 │   │   ├── markdown_reporter.py        # batch
 │   │   ├── junit_reporter.py           # batch
-│   │   ├── sarif_reporter.py           # batch
-│   │   └── grouped_json_reporter.py    # batch — агрегирует findings по final_url
+│   │   ├── sarif_reporter.py           # batch — результат на правило + цель, якорь, отпечаток
+│   │   └── grouped_json_reporter.py    # batch — агрегирует findings по final_url (targets.py)
 │   └── patterns/builtin.yaml           # 12 soft-404 паттернов (RU/EN, WP/Drupal/Bitrix/…)
 └── tests/
     ├── conftest.py                     # Starlette fake-server (uvicorn в потоке) + fixture_site
@@ -113,6 +114,7 @@ findbrokenlinks/
     ├── test_extractor.py
     ├── test_checks.py
     ├── test_reporters.py
+    ├── test_sarif.py                   # SARIF: правило+цель, отпечаток, якорь, тексты правил
     ├── test_fetcher_streaming.py       # PDF не качается, HTML обрезается по cap
     ├── test_streaming.py               # on_finding callback + JSONL + CLI streaming
     ├── test_extension.py               # доказывает расширяемость через @register
@@ -231,6 +233,9 @@ class MyCheck(Check):
         return None
 ```
 
+Необязательные `title`, `description`, `help` (строки-атрибуты класса) — тексты правила в
+SARIF: Code Scanning показывает их рядом с алертом. Без них правило называется кодом.
+
 Файла в `checks/` достаточно — `__init__.py` сам подтягивает все submodules через
 `pkgutil.iter_modules` (auto-discovery). Готово — контроль участвует во всех обходах,
 включается/отключается через `--enable-checks` / `--disable-checks`.
@@ -257,7 +262,9 @@ class MyReporter(Reporter):
 ```
 
 `reporters/__init__.py` тоже auto-discoverit submodules — править его не нужно. CLI
-автоматически примет `--format myfmt`.
+автоматически примет `--format myfmt`. Настройки запуска доступны как `self.config`
+(`Config`, или `None`, если репортер создан без него, как в тестах): так SARIF получает
+`--sarif-anchor`.
 
 ### Стриминговый репортер (опционально)
 
@@ -329,6 +336,9 @@ Output:
   --output-dir DIR               для нескольких форматов; default
                                  reports/{host}_{date}_{time}/. Файлы внутри
                                  называются {format}.{ext} (без коллизий json vs jsonl)
+  --sarif-anchor PATH            sarif: все результаты на строку 1 этого файла репо
+                                 (путь от корня, напр. mkdocs.yml); нужно для
+                                 GitHub Code Scanning, URL-локации он отвергает
 
 Misc:
   -v / --verbose
@@ -372,7 +382,8 @@ Composite action в корне (`action.yml`). В YAML только устано
   входы, умолчания и outputs `action.yml` с модулем.
 - Собирает argv CLI: `grouped-json` и `sarif` пишутся всегда, вход `formats` добавляет
   форматы, `args` разбирается `shlex.split`, URL — после `--`. Опции, которые задаёт
-  вход (`--format`, `-o`, `--output-dir`, `--mode`, `--fail-on`), в `args` запрещены. Их
+  вход (`--format`, `-o`, `--output-dir`, `--mode`, `--fail-on`, `--sarif-anchor`), в
+  `args` запрещены. Их
   ищет парсер самого CLI, поэтому сокращения argparse (`--form`) тоже ловятся. `--help` и
   `--version` запрещены: шаг прошёл бы без обхода. Всё это exit 2.
 - Плейсхолдеры в `output-dir` разворачивает сам, чтобы знать итоговый путь для outputs.
@@ -402,9 +413,40 @@ Composite action в корне (`action.yml`). В YAML только устано
 - Код выхода — код CLI. Сбой самого `gha` после обхода — 3, а не 1: необработанное
   исключение Python дало бы 1, то есть «нашлись битые ссылки».
 
+- SARIF привязан к `--sarif-anchor`: вход `sarif-anchor` или, по умолчанию, файл
+  workflow, который запустил action (`GITHUB_WORKFLOW_REF` минус `GITHUB_REPOSITORY/`).
+  Этот файл есть в репо на анализируемом коммите — якорь обязан там быть. Если workflow
+  не из этого репо, якоря нет и печатается `::warning`: такой SARIF Code Scanning
+  отвергнет.
+
 SARIF action не загружает: для этого нужны `security-events: write`, а в приватных
-репо ещё и GitHub Code Security. Пока он и не загрузится: URL в `artifactLocation`
-(этап 5 roadmap).
+репо ещё и GitHub Code Security.
+
+## SARIF и GitHub Code Scanning
+
+`reporters/sarif_reporter.py`, тесты — `tests/test_sarif.py`. Почему так — этап 0 и 5
+`docs/roadmap.md`.
+
+- **Результат — на пару правило + цель** (`final_url`, `targets.py` — тот же ключ, что у
+  `grouped-json` и outputs action-а). Битая ссылка в футере сайта на 7800 страниц —
+  один алерт. Уровень — худший у находок этого правила, сообщение — `describe_target()`
+  (тот же текст, что в аннотациях action-а) только по issues этого правила. Счётчики и
+  выборка страниц — в сообщении и `properties`. Code Scanning держит до 25 000
+  результатов на run; сверх этого оставляет 5 000 по severity.
+- **Локация.** С `--sarif-anchor PATH` — строка 1 этого файла, цель — в
+  `logicalLocations`, `relatedLocations` нет: Code Scanning требует у каждой
+  `physicalLocation`, а все они указывали бы на ту же строку. Без якоря — первая
+  страница-источник, остальные из выборки в `relatedLocations`; для других потребителей
+  SARIF, Code Scanning такой файл отвергнет целиком (URL в `artifactLocation`).
+- **Отпечаток** — `partialFingerprints.primaryLocationLineHash` = sha256 от
+  `findbrokenlinks/v1`, правила и цели. Другие ключи Code Scanning игнорирует; без этого
+  `upload-sarif` хеширует строку якоря, и её правка переоткрыла бы все алерты.
+  Сообщение, страницы и якорь в отпечаток не входят — тесты это проверяют (и ловят
+  мутации). `upload-sarif` на каждый результат пишет warning «found existing
+  inconsistent fingerprint value»: это ожидаемо, наш отпечаток он оставляет.
+- **Правила** — все зарегистрированные контроли: `shortDescription` / `fullDescription` /
+  `help` из `title` / `description` / `help` класса (до 1024 символов), `helpUri` — раздел
+  README «Built-in checks». `driver.version` = `__version__`, `informationUri` — репо.
 
 ## Релизный процесс
 
@@ -609,6 +651,14 @@ run-таргет, напр. `make run-json URL=https://site FLAGS=--insecure`).
   `grouped-json` получил `issue_code_counts` в группах: без него итоги по контролям
   в сводке были бы только оценкой сверху. Имя файла отчёта `{format}.{ext}` вынесено в
   `cli.report_file_name()`, им пользуются CLI и `gha`.
+- **SARIF для Code Scanning, этап 5 roadmap** — см. раздел «SARIF и GitHub Code
+  Scanning». `--sarif-anchor`, результат на правило + цель, свой
+  `primaryLocationLineHash`, тексты правил (`title` / `description` / `help` у `Check`),
+  `driver.version`, настоящий `informationUri`. Группировка по цели вынесена в
+  `targets.py`: `grouped-json`, SARIF и `gha` берут оттуда ключ и запись группы. Репортеры
+  получают `Config` (`get_reporter(name, config)`). User-Agent по умолчанию —
+  `findbrokenlinks/<версия> (+https://github.com/as-mnt/findbrokenlinks)`, одна константа
+  `DEFAULT_USER_AGENT` для CLI и `Config` (решение 8).
 - **Стартовый URL проверяется** — argparse-валидатор `_http_url`: нужна схема `http` /
   `https` и хост, иначе exit 2; без схемы сообщение подсказывает `https://…`. Раньше
   `docs.example.org` или `ftp://…` обходились как одна находка `NETWORK_ERROR`: exit 1,

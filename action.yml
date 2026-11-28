@@ -29,12 +29,19 @@ inputs:
     description: >-
       Other findbrokenlinks options, split the way a shell splits words (no
       variable expansion), e.g. "--depth 3 --rate-limit 2". Options that an
-      input sets (--format, --output, --output-dir, --mode, --fail-on) are refused.
+      input sets (--format, --output, --output-dir, --mode, --fail-on,
+      --sarif-anchor) are refused.
     default: ''
   output-dir:
     description: >-
       Directory for the reports; {host}, {date}, {time} and {ts} are expanded.
       Default $RUNNER_TEMP/findbrokenlinks.
+    default: ''
+  sarif-anchor:
+    description: >-
+      Repository file, relative to its root, that every SARIF result is attached
+      to (at line 1) for GitHub Code Scanning, e.g. mkdocs.yml. Default: the file
+      of the workflow that runs the action.
     default: ''
   python-version:
     description: Python for the action's own virtualenv. The job's Python and PATH are not touched.
@@ -120,6 +127,7 @@ runs:
         INPUT_FORMATS: ${{ inputs.formats }}
         INPUT_ARGS: ${{ inputs.args }}
         INPUT_OUTPUT_DIR: ${{ inputs.output-dir }}
+        INPUT_SARIF_ANCHOR: ${{ inputs.sarif-anchor }}
         INPUT_SUMMARY: ${{ inputs.summary }}
         INPUT_ANNOTATIONS: ${{ inputs.annotations }}
         INPUT_MAX_ANNOTATIONS: ${{ inputs.max-annotations }}

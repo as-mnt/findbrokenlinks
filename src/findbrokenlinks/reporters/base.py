@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import ClassVar, TextIO
+from typing import TYPE_CHECKING, ClassVar, TextIO
 
 from findbrokenlinks.models import Finding
+
+if TYPE_CHECKING:
+    from findbrokenlinks.config import Config
 
 
 class Reporter(ABC):
@@ -12,6 +15,11 @@ class Reporter(ABC):
     # True if the reporter can emit output incrementally as findings arrive.
     # Streaming reporters must implement stream_start / stream_append / stream_finish.
     streaming: ClassVar[bool] = False
+
+    def __init__(self, config: Config | None = None) -> None:
+        # The run's settings, for reporters that need them (sarif reads
+        # sarif_anchor). None when a reporter is used on its own, as in tests.
+        self.config = config
 
     @abstractmethod
     def render(self, findings: list[Finding]) -> str:
@@ -45,11 +53,11 @@ def register(cls: type[Reporter]) -> type[Reporter]:
     return cls
 
 
-def get_reporter(name: str) -> Reporter:
+def get_reporter(name: str, config: Config | None = None) -> Reporter:
     cls = REGISTRY.get(name)
     if cls is None:
         raise KeyError(f"Unknown format {name!r}. Available: {sorted(REGISTRY)}")
-    return cls()
+    return cls(config)
 
 
 def _row_for(finding: Finding) -> dict[str, object]:

@@ -203,7 +203,17 @@ def test_url_accepts_http_and_https(good):
     assert build_parser().parse_args([good]).url == good
 
 
-# ---- defaults ----
+# ---- --sarif-anchor ----
+
+@pytest.mark.parametrize("bad", ["/abs/mkdocs.yml", "https://site.test/x", "../outside.yml", ""])
+def test_sarif_anchor_must_be_a_relative_repository_path(bad, capsys):
+    _expect_reject(["http://x/", "--sarif-anchor", bad], "--sarif-anchor", capsys)
+
+
+def test_sarif_anchor_is_normalized_and_reaches_the_config():
+    args = build_parser().parse_args(["http://x/", "--sarif-anchor", "./docs//mkdocs.yml"])
+    assert _config_from_args(args).sarif_anchor == "docs/mkdocs.yml"
+
 
 def test_default_user_agent_names_the_version_and_the_project():
     from findbrokenlinks import __version__

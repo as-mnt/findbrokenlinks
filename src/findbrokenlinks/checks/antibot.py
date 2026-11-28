@@ -128,6 +128,16 @@ def _detect(fetch: FetchResult) -> str | None:
 class AntibotBlockedCheck(Check):
     code = "ANTIBOT_BLOCKED"
     severity = "warning"
+    title = "Blocked by anti-bot protection"
+    description = (
+        "The target answered 4xx or 5xx with the signature of a web application firewall or "
+        "anti-bot service (DataDome, PerimeterX, Cloudflare, Akamai, Imperva, DDoS-Guard) or a "
+        "login wall. The link may work in a browser."
+    )
+    help = (
+        "Open the link in a browser. If it works, ignore this alert or disable the check; "
+        "HTTP_ERROR reports the same response."
+    )
 
     def evaluate(
         self, link: LinkRef, fetch: FetchResult, ctx: CheckContext

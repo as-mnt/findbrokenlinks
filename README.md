@@ -47,8 +47,9 @@ edits needed.
 - **Extensible**: new check = one file + `@register`. Same for report formats.
 - **CI-friendly**: exit code `1` when a finding reaches `--fail-on` (default
   `error`), `3` when the crawl itself failed, so CI can tell the two apart; JUnit output
-  slots into CI test reports (GitHub Actions, GitLab, Jenkins). SARIF is not yet
-  accepted by GitHub Code Scanning, see "CI integration" below.
+  slots into CI test reports (GitHub Actions, GitLab, Jenkins). SARIF output is
+  one result per check and broken target; for GitHub Code Scanning it needs
+  `--sarif-anchor`, see "CI integration" below.
 
 ## Installation
 
@@ -154,6 +155,9 @@ Output:
   --output-dir DIR               directory for multi-format output. Defaults to
                                  reports/{host}_{date}_{time}/ when omitted. Files
                                  inside the dir are named {format}.{ext}.
+  --sarif-anchor PATH            sarif: attach every result to line 1 of this file,
+                                 relative to the repository root (e.g. mkdocs.yml);
+                                 needed for GitHub Code Scanning
 
 Misc:
   -v / --verbose
@@ -344,11 +348,16 @@ A basic GitHub Actions step is enough:
     report_paths: link-check.xml
 ```
 
-Uploading the SARIF output to GitHub Code Scanning does not work yet. Results are
-located by page URL, and Code Scanning rejects the whole upload when an
-`artifactLocation.uri` is an `http(s)://` URL rather than a repository file
-(`SARIF URI scheme "https" did not match the checkout URI scheme "file"`).
-Support is planned.
+Uploading the SARIF output to GitHub Code Scanning needs `--sarif-anchor PATH`.
+Without it, results are located by page URL, and Code Scanning rejects the whole
+upload when an `artifactLocation.uri` is an `http(s)://` URL rather than a
+repository file (`SARIF URI scheme "https" did not match the checkout URI scheme
+"file"`). With it, every result is attached to line 1 of that repository file
+(`mkdocs.yml`, say), and the URLs are in the message. There is one result per
+check and broken target, so a dead link in a site-wide footer is one alert, not
+one per page. An alert keeps its identity from run to run through a fingerprint
+of the check and the target: the message, the anchor file and its first line may
+change. A complete workflow comes with the GitHub Action documentation.
 
 ## Documentation
 

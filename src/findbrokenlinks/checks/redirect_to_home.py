@@ -16,6 +16,12 @@ class RedirectToHomeCheck(Check):
 
     code = "REDIRECT_TO_HOME"
     severity = "warning"
+    title = "Link redirects to the home page"
+    description = (
+        "The link redirects to the site's root page: a common way for a removed page to pretend "
+        "it still exists (a soft 404)."
+    )
+    help = "Link to the page that replaced it, or remove the link."
 
     def evaluate(self, link: LinkRef, fetch: FetchResult, ctx: CheckContext) -> Issue | None:
         if len(fetch.redirect_chain) < 2:

@@ -37,6 +37,7 @@ from typing import Any, TextIO
 from findbrokenlinks import cli
 from findbrokenlinks.models import SEVERITY_RANK
 from findbrokenlinks.reporters import REGISTRY as REPORTER_REGISTRY
+from findbrokenlinks.targets import describe_target, shorten
 
 # Always written: the outputs, the summary and the annotations come from
 # grouped-json; sarif is for github/codeql-action/upload-sarif.
@@ -52,6 +53,7 @@ DEFAULTS: Mapping[str, str] = {
     "formats": "",
     "args": "",
     "output-dir": "",  # $RUNNER_TEMP/findbrokenlinks
+    "sarif-anchor": "",  # the workflow file, see _workflow_file()
     "summary": "true",
     "annotations": "true",
     "max-annotations": "10",
@@ -70,12 +72,11 @@ OUTPUTS = (
 SUMMARY_FILE = "summary.md"
 
 # The summary stays small by construction: at most SUMMARY_TARGETS targets, at
-# most SUMMARY_SAMPLES pages and link URLs for each, URLs cut to MAX_URL_CHARS.
+# most SUMMARY_SAMPLES pages and link URLs for each, URLs cut to targets.MAX_URL_CHARS.
 # GitHub does not show a step summary over 1 MiB; tests/test_gha.py checks
 # that the worst case stays far below it.
 SUMMARY_TARGETS = 20
 SUMMARY_SAMPLES = 3
-MAX_URL_CHARS = 200
 STEP_SUMMARY_LIMIT = 1024 * 1024
 
 # GitHub keeps the first 10 annotations of each level (error, warning, notice)
@@ -91,6 +92,7 @@ _RESERVED_OPTIONS = {
     "output_dir": "output-dir",
     "mode": "mode",
     "fail_on": "fail-on",
+    "sarif_anchor": "sarif-anchor",
 }
 _UNSET = object()
 _RANK: dict[str, int] = {sev: rank for sev, rank in SEVERITY_RANK.items()}
@@ -111,6 +113,7 @@ class Inputs:
     formats: tuple[str, ...]  # every format to write, REQUIRED_FORMATS first
     args: tuple[str, ...]
     output_dir: Path  # absolute, placeholders already expanded
+    sarif_anchor: str | None  # None: not known, the SARIF stays located by URL
     summary: bool
     annotations: bool
     max_annotations: int
@@ -125,6 +128,7 @@ class Inputs:
             "--fail-on", self.fail_on,
             "--format", ",".join(self.formats),
             "--output-dir", output_dir,
+            *(("--sarif-anchor", self.sarif_anchor) if self.sarif_anchor else ()),
             *self.args,
             "--",
             self.url,
@@ -150,6 +154,7 @@ def read_inputs(env: Mapping[str, str], *, now: datetime | None = None) -> Input
         formats=_formats(get("formats")),
         args=_args(get("args")),
         output_dir=_output_dir(get("output-dir"), url, env, now or datetime.now()),
+        sarif_anchor=get("sarif-anchor") or _workflow_file(env),  # the CLI checks the path
         summary=_bool("summary", get("summary")),
         annotations=_bool("annotations", get("annotations")),
         max_annotations=_count("max-annotations", get("max-annotations")),
@@ -201,6 +206,18 @@ def _output_dir(value: str, url: str, env: Mapping[str, str], now: datetime) -> 
     except cli.UsageError as e:
         raise InputError(f"output-dir: {e}") from e
     return Path(expanded).absolute()
+
+
+def _workflow_file(env: Mapping[str, str]) -> str | None:
+    """The running workflow's file, the default SARIF anchor: it exists in the
+    repository at the analyzed commit, which an anchor must. GITHUB_WORKFLOW_REF
+    is "owner/repo/.github/workflows/links.yml@refs/heads/main"."""
+    repo = env.get("GITHUB_REPOSITORY", "")
+    path = env.get("GITHUB_WORKFLOW_REF", "").partition("@")[0]
+    prefix = f"{repo}/"
+    if repo and path.startswith(prefix) and len(path) > len(prefix):
+        return path[len(prefix):]
+    return None
 
 
 def _bool(name: str, value: str) -> bool:
@@ -304,13 +321,9 @@ def workflow_command(command: str, message: str, **properties: str) -> str:
 _MD_UNSAFE = {"`": "%60", "|": "%7C", "\n": "%0A", "\r": "%0D", "\t": "%09", " ": "%20"}
 
 
-def _short(text: str) -> str:
-    return text if len(text) <= MAX_URL_CHARS else text[: MAX_URL_CHARS - 1] + "…"
-
-
 def _md_code(text: str) -> str:
     """A URL, a check code or a status as a markdown code span."""
-    return "`" + _short("".join(_MD_UNSAFE.get(c, c) for c in text)) + "`"
+    return "`" + shorten("".join(_MD_UNSAFE.get(c, c) for c in text)) + "`"
 
 
 def _plural(n: int, word: str) -> str:
@@ -425,7 +438,7 @@ def annotation_commands(report: Report, *, limit: int, report_dir: Path) -> list
             chosen.append(g)
             per_level[g["severity"]] += 1
     commands = [
-        workflow_command(g["severity"], _annotation_message(g), title=_annotation_title(g))
+        workflow_command(g["severity"], describe_target(g), title=_annotation_title(g))
         for g in chosen
     ]
     left_out = len(groups) - len(chosen)
@@ -446,29 +459,6 @@ def annotation_commands(report: Report, *, limit: int, report_dir: Path) -> list
 
 def _annotation_title(group: Mapping[str, Any]) -> str:
     return f"findbrokenlinks: {', '.join(group['issue_codes'])} ({_status(group)})"
-
-
-def _annotation_message(group: Mapping[str, Any]) -> str:
-    final_url = group["final_url"]
-    messages = list(group["issue_messages"])
-    text = "; ".join(messages[:SUMMARY_SAMPLES])
-    if len(messages) > SUMMARY_SAMPLES:
-        text += "; …"
-    message = f"{_short(final_url)}: {text}."
-    # Link URLs other than the target itself: redirects, e.g. many dead links
-    # that all land on the home page.
-    others = [u for u in group["link_urls_sample"] if u != final_url]
-    if others:
-        n_others = group["distinct_link_urls"] - (final_url in group["link_urls_sample"])
-        more = " and other URLs" if n_others > 1 else ""
-        message += f" Linked as {_short(others[0])}{more}."
-    pages = group["distinct_source_pages"]
-    first_page = _short(group["source_pages_sample"][0]) if group["source_pages_sample"] else "?"
-    if pages == 1:
-        message += f" Found on {first_page}."
-    else:
-        message += f" Found on {pages} pages, e.g. {first_page}."
-    return message
 
 
 # ---------- the run ----------
@@ -511,6 +501,16 @@ def _run(env: Mapping[str, str], out: TextIO) -> int:
         print(workflow_command("error", f"findbrokenlinks: {e}"), file=out)
         return cli.EXIT_USAGE
 
+    if inputs.sarif_anchor is None and env.get("GITHUB_ACTIONS") == "true":
+        print(
+            workflow_command(
+                "warning",
+                "findbrokenlinks: cannot tell this workflow's file from GITHUB_WORKFLOW_REF; "
+                "the SARIF report is located by URL, which GitHub Code Scanning rejects. "
+                "Set the sarif-anchor input to a file of the repository.",
+            ),
+            file=out,
+        )
     _remove_stale_reports(inputs)
     argv = inputs.argv()
     print(f"findbrokenlinks {shlex.join(argv)}", file=out, flush=True)
