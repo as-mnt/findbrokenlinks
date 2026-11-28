@@ -1,4 +1,4 @@
-.PHONY: help venv install install-dev test test-unit test-integration lint typecheck check clean \
+.PHONY: help venv install install-dev test test-unit test-integration lint typecheck check package clean \
         run run-page run-internal run-all run-html run-json run-jsonl run-grouped run-multi smoke
 
 PY      ?= python3
@@ -59,6 +59,17 @@ typecheck: install-dev ## Static typecheck with mypy
 # trivial lint slip fails fast without waiting for the test suite.
 check: lint typecheck test ## Run lint + typecheck + tests — the full CI gate locally
 
+# Mirrors the CI job `package`: what PyPI would receive. Builds sdist + wheel
+# into dist/, validates metadata the way PyPI renders it, then installs the
+# wheel into a throwaway venv and crawls tests/fixtures/site with it. Catches
+# files missing from the wheel, which the editable install never notices.
+# Needs network: pip fetches the build backend and runtime dependencies.
+package: install-dev ## Build sdist+wheel, twine check, smoke-test the wheel in a clean venv
+	rm -rf dist
+	$(PYTHON) -m build
+	$(BIN)/twine check --strict dist/*
+	PYTHON=$(PY) scripts/smoke-wheel.sh dist
+
 # ---------- run examples ----------
 # All run targets accept URL=... and RATE=... overrides.
 
@@ -117,7 +128,7 @@ smoke: install ## Quick local smoke run against example.com in page mode
 
 # ---------- housekeeping ----------
 
-clean: ## Remove venv, caches, and generated reports
-	rm -rf $(VENV) .pytest_cache .mypy_cache .ruff_cache $(OUT_DIR)
+clean: ## Remove venv, caches, build artifacts and generated reports
+	rm -rf $(VENV) .pytest_cache .mypy_cache .ruff_cache $(OUT_DIR) build dist
 	find . -type d -name __pycache__ -exec rm -rf {} +
 	find . -type d -name "*.egg-info" -exec rm -rf {} +
