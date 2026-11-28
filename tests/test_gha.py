@@ -339,6 +339,13 @@ def test_argument_the_cli_refuses_exits_2(tmp_path, capsys):
     assert "argument --mode: invalid choice: 'pages'" in capsys.readouterr().err
 
 
+def test_url_without_scheme_fails_even_with_fail_on_never(tmp_path, capsys):
+    # It used to be crawled as one NETWORK_ERROR finding: a green job, nothing checked.
+    code, outputs, _ = _run(_env(tmp_path, url="docs.example.org", fail_on="never"))
+    assert (code, outputs["exit-code"]) == (2, "2")
+    assert "did you mean 'https://docs.example.org'?" in capsys.readouterr().err
+
+
 def test_crash_does_not_reuse_an_earlier_report(tmp_path, monkeypatch):
     # An earlier run left reports in the same directory. This run crashes
     # before writing any: its outputs must not come from the old files.

@@ -175,3 +175,29 @@ def test_patterns_rejects_invalid_content(tmp_path, capsys, content, reason):
     err = capsys.readouterr().err
     assert "--patterns" in err
     assert reason in err, err
+
+
+# ---- the seed URL ----
+
+@pytest.mark.parametrize(
+    ("bad", "message"),
+    [
+        # Each used to be crawled as one NETWORK_ERROR finding: exit 1, or 0
+        # with --fail-on never, with nothing checked.
+        ("docs.example.org", "did you mean 'https://docs.example.org'?"),
+        ("localhost:8000", "did you mean 'https://localhost:8000'?"),
+        ("ftp://example.org/", "got 'ftp://example.org/'"),
+        ("http://", "got 'http://'"),
+        ("", "got ''"),
+    ],
+)
+def test_url_must_be_http_with_a_host(bad, message, capsys):
+    _expect_reject([bad], "argument url: expected an http:// or https:// URL", capsys)
+    _expect_reject([bad], message, capsys)
+
+
+@pytest.mark.parametrize(
+    "good", ["http://x/", "HTTPS://Example.org", "http://127.0.0.1:8000/", "http://[::1]:8000/"]
+)
+def test_url_accepts_http_and_https(good):
+    assert build_parser().parse_args([good]).url == good

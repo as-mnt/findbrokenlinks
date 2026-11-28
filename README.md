@@ -110,7 +110,7 @@ make run-json URL=https://example.com FLAGS=--insecure   # forward extra CLI fla
 ## CLI reference
 
 ```
-findbrokenlinks <URL> [options]
+findbrokenlinks <URL> [options]      URL: http:// or https:// with a host
 
 Scope:
   --mode {page,internal,internal+external}   default: internal+external
@@ -323,7 +323,7 @@ static fixture site (`tests/fixtures/site/`) — no network access required for 
 |---|---|
 | `0` | no finding at or above `--fail-on` (default `error`) |
 | `1` | at least one finding at or above `--fail-on` |
-| `2` | bad arguments: unknown option or format, invalid `--patterns` file, … |
+| `2` | bad arguments: unknown option or format, a start URL that is not `http(s)://host…`, invalid `--patterns` file, … |
 | `3` | the crawl failed or is incomplete (a crash, or a URL the crawler could not process); the report, if written, is partial |
 
 `3` takes precedence over `1`: an incomplete report can't vouch for the site.

@@ -62,6 +62,10 @@ The first public release will be 1.0.0, on PyPI and as a GitHub Action.
   with code 2.
 - An unknown `--format` or an unknown placeholder in `-o` exits with code 2; it
   used to exit with 1, the same code as "broken links found".
+- The start URL must be `http://` or `https://` with a host; anything else exits
+  with code 2, with a hint when the scheme is missing. A URL like
+  `docs.example.org` used to be crawled as one `NETWORK_ERROR` finding: exit 1,
+  or 0 with `--fail-on never`, with nothing checked.
 - A `--patterns` file is loaded when arguments are parsed: an invalid one exits
   with code 2 before the crawl starts instead of failing in the middle of it.
 
