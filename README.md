@@ -45,8 +45,9 @@ edits needed.
 - **HTML coverage** beyond `<a href>`: also checks `<img src>`,
   `<script src>`, `<link href>`.
 - **Extensible**: new check = one file + `@register`. Same for report formats.
-- **CI-friendly**: exits non-zero if any `error`-severity finding; JUnit and
-  SARIF outputs slot into GitHub Code Scanning / GitLab / Jenkins.
+- **CI-friendly**: exits non-zero if any `error`-severity finding; JUnit output
+  slots into CI test reports (GitHub Actions, GitLab, Jenkins). SARIF is not yet
+  accepted by GitHub Code Scanning, see [CI integration](#ci-integration).
 
 ## Installation
 
@@ -315,8 +316,11 @@ so a basic GitHub Actions step is enough:
     report_paths: link-check.xml
 ```
 
-For GitHub Code Scanning, swap `--format junit` for `--format sarif` and
-upload via `github/codeql-action/upload-sarif`.
+Uploading the SARIF output to GitHub Code Scanning does not work yet. Results are
+located by page URL, and Code Scanning rejects the whole upload when an
+`artifactLocation.uri` is an `http(s)://` URL rather than a repository file
+(`SARIF URI scheme "https" did not match the checkout URI scheme "file"`).
+Support is planned.
 
 ## Documentation
 
