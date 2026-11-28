@@ -53,6 +53,7 @@ findbrokenlinks/
 ├── .github/workflows/ci.yml            # GitHub Actions: тесты + lint + package
 ├── .github/workflows/release.yml       # по тегу v*.*.*: verify → build → TestPyPI → PyPI → release
 ├── .github/workflows/action.yml        # самопроверка action-а: uses: ./ на фикстуре, ubuntu + macos
+├── .github/workflows/check-site.yml    # ручной запуск (workflow_dispatch): проверить любой сайт
 ├── action.yml                          # composite GitHub Action: только установка, логика в gha.py
 ├── .gitignore
 ├── CHANGELOG.md                        # Keep a Changelog; [Unreleased] станет [1.0.0]
@@ -421,6 +422,12 @@ Composite action в корне (`action.yml`). В YAML только устано
 
 SARIF action не загружает: для этого нужны `security-events: write`, а в приватных
 репо ещё и GitHub Code Security.
+
+`.github/workflows/check-site.yml` — проверка любого сайта вручную: Actions → «Check a
+site» → «Run workflow» или `gh workflow run check-site.yml -f url=…`. Входы `url`, `mode`,
+`fail-on` (по умолчанию `never`), `args`; отчёты (`grouped-json`, `sarif`, `html`, `csv`) —
+артефакт `findbrokenlinks-report`. SARIF в Code Scanning этого репо не грузится: алертам
+про чужие сайты там не место.
 
 ## SARIF и GitHub Code Scanning
 

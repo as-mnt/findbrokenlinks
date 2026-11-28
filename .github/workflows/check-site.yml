@@ -1,0 +1,56 @@
+name: Check a site
+
+# Manual check of any site with the action in this repository: Actions →
+# "Check a site" → "Run workflow", or
+#   gh workflow run check-site.yml -f url=https://example.com
+# The job summary has the totals and the top targets; the reports are an
+# artifact. SARIF is not uploaded to Code Scanning: alerts about other sites do
+# not belong in this repository's Security tab.
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Start URL, http:// or https://
+        required: true
+      mode:
+        description: page, internal or internal+external
+        type: choice
+        options: [internal+external, internal, page]
+        default: internal+external
+      fail-on:
+        description: Lowest severity that makes the run fail
+        type: choice
+        options: [never, error, warning]
+        default: never
+      args:
+        description: Other options, e.g. --depth 2 --rate-limit 2
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      # Inputs go through with: into the action's env:, never into a script.
+      - name: Check links
+        id: fbl
+        uses: ./
+        with:
+          url: ${{ inputs.url }}
+          mode: ${{ inputs.mode }}
+          fail-on: ${{ inputs.fail-on }}
+          args: ${{ inputs.args }}
+          formats: html,csv
+
+      # Also after a failed check; not when the action wrote no reports (bad inputs).
+      - name: Upload the reports
+        if: always() && steps.fbl.outputs.report-dir != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: findbrokenlinks-report
+          path: ${{ steps.fbl.outputs.report-dir }}
