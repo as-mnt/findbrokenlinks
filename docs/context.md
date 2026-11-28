@@ -299,7 +299,7 @@ Checks:
   --enable-checks code1,code2
   --disable-checks code1,code2
   --redirect-chain-threshold N   default: 3
-  --patterns PATH                user yaml для soft-404
+  --patterns PATH                user yaml для soft-404 (файл должен существовать)
   --no-soft404-probe
 
 Output:
@@ -449,6 +449,10 @@ run-таргет, напр. `make run-json URL=https://site FLAGS=--insecure`).
   `checkout@v7` / `setup-python@v7` (Node 24). README: абсолютные ссылки (он же
   страница PyPI), установка через `pipx`/`pip` из GitHub до выхода на PyPI, пример CI
   больше не делает `pip install -e .` в чужом репо. `CHANGELOG.md`.
+- **`--patterns` проверяет путь** — `load_patterns()` пропускает несуществующие файлы
+  (`if not p.exists(): continue`), поэтому опечатка в имени пользовательского YAML
+  молча выкидывала его паттерны. Теперь argparse-валидатор `_existing_file`: нет файла
+  или это каталог → exit 2 со ссылкой на флаг. Тесты в `test_cli_validation.py`.
 
 ## Что осталось вне первой итерации
 

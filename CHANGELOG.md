@@ -61,6 +61,8 @@ The first public release will be 1.0.0, on PyPI and as a GitHub Action.
 - `grouped-json` aggregates every finding of a group instead of copying fields
   from the first one.
 - A multi-format run no longer writes `json` and `grouped-json` to the same file.
+- `--patterns` with a path that does not exist (or is a directory) exits with
+  code 2. It used to be ignored silently, dropping the user's patterns.
 - The README no longer says that SARIF output can be uploaded to GitHub Code
   Scanning: Code Scanning rejects it.
 

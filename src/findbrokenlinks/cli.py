@@ -119,6 +119,16 @@ def _nonneg_float(value: str) -> float:
     return f
 
 
+def _existing_file(value: str) -> Path:
+    """A path to a regular file. load_patterns() skips paths that don't exist, so
+    without this a typo in --patterns would silently drop the user's patterns."""
+    path = Path(value)
+    if not path.is_file():
+        what = "is a directory" if path.is_dir() else "does not exist"
+        raise argparse.ArgumentTypeError(f"{value!r} {what}")
+    return path
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="findbrokenlinks",
@@ -203,7 +213,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=3,
         help="flag chains with >= N hops, must be >= 1 (default: 3)",
     )
-    g.add_argument("--patterns", type=Path, default=None, help="user soft-404 patterns YAML")
+    g.add_argument(
+        "--patterns", type=_existing_file, default=None, help="user soft-404 patterns YAML"
+    )
     g.add_argument("--no-soft404-probe", action="store_true")
 
     g = p.add_argument_group("output")

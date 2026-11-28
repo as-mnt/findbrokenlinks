@@ -130,3 +130,23 @@ def test_insecure_flag_and_short_alias_set_config():
         args = build_parser().parse_args(["http://x/", flag])
         assert args.insecure is True
         assert _config_from_args(args).insecure is True
+
+
+# ---- --patterns must name an existing file ----
+# load_patterns() skips paths that don't exist, so before this check a typo in
+# the file name silently dropped the user's soft-404 patterns.
+
+def test_patterns_rejects_missing_file(tmp_path, capsys):
+    missing = tmp_path / "typo.yaml"
+    _expect_reject(["http://x/", "--patterns", str(missing)], "--patterns", capsys)
+
+
+def test_patterns_rejects_directory(tmp_path, capsys):
+    _expect_reject(["http://x/", "--patterns", str(tmp_path)], "--patterns", capsys)
+
+
+def test_patterns_accepts_existing_file_and_flows_to_config(tmp_path):
+    user = tmp_path / "mine.yaml"
+    user.write_text("- name: mine\n  target: title\n  regex: '(?i)gone'\n", encoding="utf-8")
+    args = build_parser().parse_args(["http://x/", "--patterns", str(user)])
+    assert _config_from_args(args).patterns_path == user
