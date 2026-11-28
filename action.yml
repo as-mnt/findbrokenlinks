@@ -46,7 +46,9 @@ inputs:
     description: Print ::error and ::warning annotations for the top targets (true or false).
     default: 'true'
   max-annotations:
-    description: How many targets to annotate at most.
+    description: >-
+      How many targets to annotate at most. GitHub keeps 10 error and 10 warning
+      annotations per step and 50 per job, so more than 20 changes nothing.
     default: '10'
 
 outputs:

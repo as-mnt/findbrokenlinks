@@ -78,6 +78,12 @@ SUMMARY_SAMPLES = 3
 MAX_URL_CHARS = 200
 STEP_SUMMARY_LIMIT = 1024 * 1024
 
+# GitHub keeps the first 10 annotations of each level (error, warning, notice)
+# in a step and the first 50 in a job, and drops the rest without a word: they
+# stay in the log only. Not documented; measured in roadmap stage 4 (spike).
+# Annotating more would make the "N more not annotated" notice lie.
+GITHUB_ANNOTATIONS_PER_LEVEL = 10
+
 # CLI options that an input sets, by argparse dest -> the input.
 _RESERVED_OPTIONS = {
     "format": "formats",
@@ -406,21 +412,32 @@ def render_summary(
 
 
 def annotation_commands(report: Report, *, limit: int, report_dir: Path) -> list[str]:
-    """::error / ::warning for the top `limit` targets, most severe first, and a
-    ::notice that names how many were left out."""
+    """::error / ::warning for the top `limit` targets, most severe first, at
+    most GITHUB_ANNOTATIONS_PER_LEVEL of each level, and a ::notice that names
+    how many were left out."""
     groups = [g for g in report.groups if g["severity"] in ("error", "warning")]
+    chosen: list[dict[str, Any]] = []
+    per_level: Counter[str] = Counter()
+    for g in groups:
+        if len(chosen) == limit:
+            break
+        if per_level[g["severity"]] < GITHUB_ANNOTATIONS_PER_LEVEL:
+            chosen.append(g)
+            per_level[g["severity"]] += 1
     commands = [
         workflow_command(g["severity"], _annotation_message(g), title=_annotation_title(g))
-        for g in groups[:limit]
+        for g in chosen
     ]
-    left_out = len(groups) - len(commands)
+    left_out = len(groups) - len(chosen)
     if left_out and limit:
         grouped = report_dir / cli.report_file_name("grouped-json")
         commands.append(
             workflow_command(
                 "notice",
                 f"{_plural(left_out, 'more target')} with errors or warnings not annotated "
-                f"(max-annotations: {limit}); see the job summary and {grouped}",
+                f"(max-annotations: {limit}; GitHub keeps {GITHUB_ANNOTATIONS_PER_LEVEL} "
+                f"errors and {GITHUB_ANNOTATIONS_PER_LEVEL} warnings per step); "
+                f"see the job summary and {grouped}",
                 title="findbrokenlinks",
             )
         )

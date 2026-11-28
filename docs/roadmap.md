@@ -70,6 +70,20 @@ pipx install findbrokenlinks
    Флаг для прежнего поведения — по желанию, необходимости в нём спайк не показал.
 6. **`authors` в pyproject** остаётся «findbrokenlinks contributors», без имени.
 
+Принято 2026-11-28, по итогам этапа 4:
+
+7. **Стартовый URL проверяется в CLI:** не `http(s)://` с хостом — exit 2. Раньше опечатка
+   вроде `url: docs.example.org` давала одну находку `NETWORK_ERROR`, а с
+   `fail-on: never` — зелёный job без проверки. Сделано в `165e029`.
+8. **User-Agent по умолчанию** `findbrokenlinks/0.1 (+https://example.local)` меняется на
+   `findbrokenlinks/<версия> (+https://github.com/as-mnt/findbrokenlinks)` до 1.0, на
+   этапе 5 вместе с `informationUri`. С action-ом эта строка попадает в логи чужих
+   серверов.
+9. **Версии внутри `action.yml` для 1.0 не закрепляем:** `actions/setup-python@v7` по
+   major-тегу, как в CI; зависимости пакета — диапазонами из `pyproject.toml`. Пин по SHA
+   и Dependabot — возможное улучшение после 1.0.
+10. **Windows-раннеры в 1.0 не поддерживаются:** action сразу падает с понятной ошибкой.
+
 ## Этап 0. Спайк SARIF (≈30 мин)
 
 В отдельной ветке загрузить через `github/codeql-action/upload-sarif` текущий SARIF
@@ -370,10 +384,10 @@ Composite action в корне репо (`action.yml`) плюс модуль `fi
 
 Матрица `ubuntu-latest` и `macos-latest`.
 
-### Статус (2026-11-28): код готов, самопроверка на раннерах ещё не запускалась
+### Статус (2026-11-28): сделано
 
 `action.yml`, `src/findbrokenlinks/gha.py`, `.github/workflows/action.yml`,
-`tests/test_gha.py` (58 тестов, всего 268). Как устроено — `docs/context.md`, раздел
+`tests/test_gha.py` (60 тестов, всего 279). Как устроено — `docs/context.md`, раздел
 «GitHub Action». Проверено локально:
 - `make check` зелёный; `actionlint` 1.7.12 по workflow-файлам чистый; скрипты шагов
   `action.yml` (их `actionlint` не смотрит) чистые по `shellcheck`;
@@ -401,16 +415,37 @@ Composite action в корне репо (`action.yml`) плюс модуль `fi
 - `output-dir` по умолчанию задаётся в модуле, а не выражением в `action.yml`.
   Документация не говорит, вычисляются ли `${{ }}` в `inputs.*.default`.
 
-Лимит аннотаций на шаг документация GitHub не называет: ни страница workflow commands,
-ни Actions limits (проверено 2026-11-28). Про сводку есть: 1 MiB на шаг, при
-превышении она не загружается и появляется error-аннотация, сам шаг не падает; в job
-показывается до 20 сводок шагов. Сводка `gha` ограничена построением (20 целей, по 3
-примера, URL до 200 символов); тест на 300 целях с длинными URL — меньше 64 KiB.
+Самопроверка на раннерах (`a2d45ec`,
+[прогон](https://github.com/as-mnt/findbrokenlinks/actions/runs/46114673438)) зелёная на
+ubuntu и macos: вызов с `fail-on: error` упал (`outcome: failure`, `exit-code` 1,
+`errors` 1, `warnings` 0, `broken-targets` 1), вызов с `never` прошёл (`exit-code` 0,
+`errors` 1). Outputs упавшего шага с `continue-on-error` доступны. SARIF с одним
+результатом, `summary.md` совпадает с локальным. Аннотация в run:
+`findbrokenlinks: HTTP_ERROR (404)` — `…/missing.html: HTTP 404. Found on …/.` Без
+файла API показывает её с `path: .github`. Вызов с `fail-on: never` тоже даёт
+`::error`: уровень аннотации — severity находки, а не порог.
 
-Не проверено, нужен прогон на раннерах:
-- самопроверка `.github/workflows/action.yml` на ubuntu и macos, в том числе что outputs
-  шага с `continue-on-error` доступны, когда шаг упал;
-- как аннотации выглядят в run, и сколько их GitHub показывает на шаг.
+**Лимит аннотаций.** Документация GitHub его не называет: ни страница workflow commands,
+ни Actions limits (проверено 2026-11-28). Спайк в ветке `spike/annotations`
+([прогон](https://github.com/as-mnt/findbrokenlinks/actions/runs/46114727486)): job из
+пяти шагов, в каждом по 15 `::error`, `::warning` и `::notice` с номерами, и второй job
+с одним таким шагом. Через API check-run аннотаций:
+- **на шаг — первые 10 каждого уровня**, номера `01..10`, остальные выброшены;
+- **на job — первые 50**: шаг 1 дал 30, шаг 2 — 20 (обрезан посередине), шаги 3–5 — ничего;
+- на run общего лимита не видно: второй job получил свои 30;
+- выброшенные видны в логе как `##[error]…`, но аннотациями не становятся. Ни
+  предупреждения, ни ошибки об этом нет.
+
+Отсюда поправка после спайка: `gha` выводит не больше 10 аннотаций каждого уровня,
+`max-annotations` больше 20 ничего не меняет (так и написано в `action.yml`), а
+`::notice` «осталось N» считает честно. Ветка спайка удалена.
+
+Про сводку документация есть: 1 MiB на шаг, при превышении она не загружается и
+появляется error-аннотация, сам шаг не падает; в job показывается до 20 сводок шагов.
+Сводка `gha` ограничена построением (20 целей, по 3 примера, URL до 200 символов); тест
+на 300 целях с длинными URL — меньше 64 KiB.
+
+После этапа, по решению 7: стартовый URL проверяется в CLI (`165e029`).
 
 ## Этап 5. SARIF для Code Scanning (пара часов)
 
@@ -431,6 +466,8 @@ Composite action в корне репо (`action.yml`) плюс модуль `fi
   `grouped-json` и `broken-targets` (этап 4), чтобы три места не расходились.
 - `informationUri` → `https://github.com/as-mnt/findbrokenlinks`, `driver.version`; у
   правил человекочитаемые `shortDescription`, `fullDescription`, `help`.
+- User-Agent по умолчанию — `findbrokenlinks/<версия> (+https://github.com/as-mnt/findbrokenlinks)`
+  (решение 8).
 - Открытый вопрос: что делать без `--sarif-anchor` — оставить нынешний вид для прочих
   потребителей SARIF или требовать флаг.
 - Тесты: отпечаток не зависит от текста сообщения и от содержимого якоря; при

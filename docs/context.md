@@ -32,7 +32,7 @@
 - ✅ Plugin auto-discovery: новый check/reporter = файл с `@register`, `__init__.py` править не нужно
 - ✅ Makefile с целями для setup / test / lint / типовых запусков (`run-jsonl`, `run-grouped`,
   `check` = CI gate, `package` = проверка wheel)
-- ✅ 268 тестов (юнит + интеграционные на локальном Starlette и на статической фикстуре
+- ✅ 279 тестов (юнит + интеграционные на локальном Starlette и на статической фикстуре
   `tests/fixtures/site/`), все зелёные
 - ✅ GitHub Actions CI: Python 3.11/3.12/3.13 + ruff + **blocking** mypy + job `package`
   (build → `twine check --strict` → wheel в чистом venv → smoke-краул фикстуры)
@@ -392,7 +392,11 @@ Composite action в корне (`action.yml`). В YAML только устано
   1 MiB на шаг: при превышении сводка не загружается, шаг не падает. URL в markdown — code
   span, а `` ` ``, `|` и пробелы в нём percent-encoded.
 - Аннотации: `::error` / `::warning` для первых `max-annotations` целей (по умолчанию 10),
-  info не аннотируется. Если целей больше, добавляется `::notice`, сколько осталось.
+  info не аннотируется. GitHub оставляет на шаг первые 10 аннотаций каждого уровня и 50
+  на job, остальные молча выбрасывает: в логе они видны, аннотациями — нет. Это нигде не
+  документировано, измерено спайком (этап 4 roadmap). Поэтому каждого уровня не больше
+  10 (`GITHUB_ANNOTATIONS_PER_LEVEL`), и `max-annotations` больше 20 ничего не меняет.
+  Если целей больше, добавляется `::notice`, сколько осталось.
   Экранирование — как в `@actions/core`: перевод строки в URL с чужого сайта не начнёт
   новую workflow-команду.
 - Код выхода — код CLI. Сбой самого `gha` после обхода — 3, а не 1: необработанное

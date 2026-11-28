@@ -447,8 +447,25 @@ def test_annotations_are_capped_with_a_notice():
     assert all(c.startswith("::error ") for c in commands[:10])
     assert commands[10].startswith("::notice ")
     assert "6 more targets with errors or warnings not annotated" in commands[10]
-    assert "(max-annotations: 10)" in commands[10]
+    assert "(max-annotations: 10;" in commands[10]
     assert "/r/grouped-json.json" in commands[10]
+
+
+def test_annotations_stay_within_githubs_limit_per_level():
+    # GitHub keeps 10 annotations per level in a step and drops the rest
+    # silently (spike, roadmap stage 4). Asking for 30 must not make the notice
+    # undercount what is missing.
+    findings = [_finding(f"https://site.test/e{i:02}") for i in range(15)]
+    findings += [
+        _finding(f"https://site.test/w{i:02}", issues=(("REDIRECT_CHAIN", "warning"),))
+        for i in range(15)
+    ]
+    commands = gha.annotation_commands(_report(findings), limit=30, report_dir=Path("/r"))
+
+    levels = [c.split(" ", 1)[0] for c in commands]
+    assert levels == ["::error"] * 10 + ["::warning"] * 10 + ["::notice"]
+    assert "10 more targets with errors or warnings not annotated" in commands[-1]
+    assert "GitHub keeps 10 errors and 10 warnings per step" in commands[-1]
 
 
 def test_annotations_by_severity_and_none_at_zero():
