@@ -35,8 +35,10 @@ inputs:
   output-dir:
     description: >-
       Directory for the reports; {host}, {date}, {time} and {ts} are expanded.
-      Default $RUNNER_TEMP/findbrokenlinks. Reports an earlier run left there,
-      of any format, and its summary.md are removed first; other files stay.
+      Default: a new directory for each run, $RUNNER_TEMP/findbrokenlinks/<host>
+      (then <host>-2, …); the report-dir output gives its path. In a directory
+      given here, reports an earlier run left, of any format, and its
+      summary.md are removed first; other files stay.
     default: ''
   sarif-anchor:
     description: >-

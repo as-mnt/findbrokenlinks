@@ -120,6 +120,16 @@ pipx install findbrokenlinks
     версию не перезалить (решение 4). После релиза — один прогон с `@v1`: тег `v1`
     ставит job `major-tag`.
 
+Принято 2026-11-28, по итогам ревью:
+
+17. **Каталог отчётов action-а по умолчанию — свой на каждый запуск:**
+    `$RUNNER_TEMP/findbrokenlinks/<host>`, затем `<host>-2`, … (первый несуществующий).
+    Замечание ревью: второй запуск в той же job с общим каталогом оставлял в артефакте
+    отчёты первого. Очистка всех форматов перед запуском (`09daecc`) это исправила, но
+    тогда второй запуск стирал отчёты первого. Путь по умолчанию меняем до 1.0: потом
+    смена сломала бы тех, кто вписал его в workflow. Каталог из `output-dir` по-прежнему
+    очищается от отчётов перед запуском.
+
 ## Этап 0. Спайк SARIF (≈30 мин)
 
 В отдельной ветке загрузить через `github/codeql-action/upload-sarif` текущий SARIF
@@ -387,7 +397,7 @@ Composite action в корне репо (`action.yml`) плюс модуль `fi
 | `fail-on` | `error` | как `--fail-on` |
 | `formats` | `''` | дополнительные форматы; `grouped-json` и `sarif` пишутся всегда |
 | `args` | `''` | прочие флаги CLI, разбираются `shlex.split` |
-| `output-dir` | `$RUNNER_TEMP/findbrokenlinks` | куда писать отчёты |
+| `output-dir` | новый `$RUNNER_TEMP/findbrokenlinks/<host>` на запуск (решение 17) | куда писать отчёты |
 | `python-version` | `3.12` | Python для venv action-а |
 | `summary` | `true` | писать сводку в `$GITHUB_STEP_SUMMARY` |
 | `annotations` | `true` | печатать `::error` / `::warning` |

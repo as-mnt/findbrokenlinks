@@ -52,7 +52,7 @@ DEFAULTS: Mapping[str, str] = {
     "fail-on": "error",
     "formats": "",
     "args": "",
-    "output-dir": "",  # $RUNNER_TEMP/findbrokenlinks
+    "output-dir": "",  # a new $RUNNER_TEMP/findbrokenlinks/<host> per run
     "sarif-anchor": "",  # the workflow file, see _workflow_file()
     "summary": "true",
     "annotations": "true",
@@ -199,13 +199,27 @@ def _check_args(args: list[str]) -> None:
 
 def _output_dir(value: str, url: str, env: Mapping[str, str], now: datetime) -> Path:
     if not value:
-        runner_temp = env.get("RUNNER_TEMP") or tempfile.gettempdir()
-        return (Path(runner_temp) / "findbrokenlinks").absolute()
+        return _new_default_dir(env, cli._host_from_url(url))
     try:
         expanded = cli._expand_template(value, host=cli._host_from_url(url), start=now)
     except cli.UsageError as e:
         raise InputError(f"output-dir: {e}") from e
     return Path(expanded).absolute()
+
+
+def _new_default_dir(env: Mapping[str, str], host: str) -> Path:
+    """$RUNNER_TEMP/findbrokenlinks/<host>, or <host>-2, -3, …: the first one
+    that does not exist yet. Each run in a job gets its own directory, so a later
+    run neither mixes its reports with an earlier one's nor removes them. The
+    steps of a job run one after another and the runner empties RUNNER_TEMP for
+    every job."""
+    runner_temp = env.get("RUNNER_TEMP") or tempfile.gettempdir()
+    base = (Path(runner_temp) / "findbrokenlinks").absolute()
+    path, n = base / host, 1
+    while path.exists():
+        n += 1
+        path = base / f"{host}-{n}"
+    return path
 
 
 def _workflow_file(env: Mapping[str, str]) -> str | None:

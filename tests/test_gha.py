@@ -137,7 +137,7 @@ def test_defaults(tmp_path):
     assert inputs.fail_on == "error"
     assert inputs.formats == ("grouped-json", "sarif")
     assert inputs.args == ()
-    assert inputs.output_dir == tmp_path / "findbrokenlinks"
+    assert inputs.output_dir == tmp_path / "findbrokenlinks" / "site.test"
     assert (inputs.summary, inputs.annotations, inputs.max_annotations) == (True, True, 10)
 
 
@@ -404,6 +404,25 @@ def test_url_without_scheme_fails_even_with_fail_on_never(tmp_path, capsys):
     assert "did you mean 'https://docs.example.org'?" in capsys.readouterr().err
 
 
+def test_each_run_gets_its_own_default_directory(fixture_site, tmp_path):
+    # Two runs in one job without output-dir: the second must neither mix its
+    # reports with the first's nor remove them.
+    env = _env(tmp_path, url=fixture_site, args="--rate-limit 0", formats="html")
+    del env[gha.env_name("output-dir")]
+    _, first, _ = _run(env)
+    env = _env(tmp_path, url=fixture_site, args="--rate-limit 0")
+    del env[gha.env_name("output-dir")]
+    _, second, _ = _run(env)
+
+    base = tmp_path / "runner_temp" / "findbrokenlinks"
+    assert first["report-dir"] == str(base / "127.0.0.1")
+    assert second["report-dir"] == str(base / "127.0.0.1-2")
+    assert (base / "127.0.0.1" / "html.html").is_file()
+    assert sorted(p.name for p in (base / "127.0.0.1-2").iterdir()) == [
+        "grouped-json.json", "sarif.sarif", "summary.md"
+    ]
+
+
 def test_bad_port_exits_2_before_the_crawl(tmp_path, capsys):
     code, outputs, _ = _run(_env(tmp_path, url="http://example.com:bad", fail_on="never"))
     assert (code, outputs["exit-code"]) == (2, "2")
@@ -464,7 +483,7 @@ def test_bug_in_the_action_exits_3_not_1(fixture_site, tmp_path, monkeypatch, ca
 def test_local_run_without_github_files(fixture_site, tmp_path):
     env = {"INPUT_URL": fixture_site, "INPUT_ARGS": "--rate-limit 0", "RUNNER_TEMP": str(tmp_path)}
     assert gha.run(env, io.StringIO()) == 1
-    assert (tmp_path / "findbrokenlinks" / "summary.md").is_file()
+    assert (tmp_path / "findbrokenlinks" / "127.0.0.1" / "summary.md").is_file()
 
 
 # ---------- the report ----------
