@@ -146,9 +146,22 @@ def _nonneg_float(value: str) -> float:
 def _http_url(value: str) -> str:
     """The seed: an http:// or https:// URL with a host. Anything else used to
     be crawled as one NETWORK_ERROR finding: exit 1, or a green CI job with
-    --fail-on never, with nothing checked. A missing scheme is the usual typo."""
-    parts = urlsplit(value)
+    --fail-on never, with nothing checked. A missing scheme is the usual typo.
+    A port that is not a number from 1 to 65535 used to reach the crawl, which
+    could not request the seed: a report with a hole, exit 3."""
+    try:
+        parts = urlsplit(value)
+    except ValueError as e:  # unbalanced IPv6 brackets: "http://[::1/"
+        raise argparse.ArgumentTypeError(f"invalid URL {value!r}: {e}") from None
     if parts.scheme.lower() in ("http", "https") and parts.hostname:
+        try:
+            port = parts.port  # parsed only here: urlsplit() takes "example.com:bad"
+        except ValueError:
+            port = 0
+        if port == 0:
+            raise argparse.ArgumentTypeError(
+                f"invalid port in {value!r}: expected a number from 1 to 65535"
+            )
         return value
     # urlsplit reads "localhost:8000" as scheme "localhost": look for "://" instead.
     hint = f"; did you mean 'https://{value}'?" if value and "://" not in value else ""

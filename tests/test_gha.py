@@ -404,6 +404,12 @@ def test_url_without_scheme_fails_even_with_fail_on_never(tmp_path, capsys):
     assert "did you mean 'https://docs.example.org'?" in capsys.readouterr().err
 
 
+def test_bad_port_exits_2_before_the_crawl(tmp_path, capsys):
+    code, outputs, _ = _run(_env(tmp_path, url="http://example.com:bad", fail_on="never"))
+    assert (code, outputs["exit-code"]) == (2, "2")
+    assert "invalid port in 'http://example.com:bad'" in capsys.readouterr().err
+
+
 def test_crash_does_not_reuse_an_earlier_report(tmp_path, monkeypatch):
     # An earlier run left reports in the same directory. This run crashes
     # before writing any: its outputs must not come from the old files.

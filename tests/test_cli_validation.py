@@ -197,7 +197,23 @@ def test_url_must_be_http_with_a_host(bad, message, capsys):
 
 
 @pytest.mark.parametrize(
-    "good", ["http://x/", "HTTPS://Example.org", "http://127.0.0.1:8000/", "http://[::1]:8000/"]
+    "bad", ["http://example.com:bad", "http://example.com:0", "http://example.com:99999",
+            "http://example.com:+80/", "https://[::1]:x/"],
+)
+def test_url_port_must_be_1_to_65535(bad, capsys):
+    # Each used to reach the crawl, which could not request it: exit 3.
+    _expect_reject([bad], f"argument url: invalid port in {bad!r}", capsys)
+    _expect_reject([bad], "expected a number from 1 to 65535", capsys)
+
+
+def test_url_with_unbalanced_ipv6_brackets(capsys):
+    _expect_reject(["http://[::1/"], "argument url: invalid URL 'http://[::1/'", capsys)
+
+
+@pytest.mark.parametrize(
+    "good",
+    ["http://x/", "HTTPS://Example.org", "http://127.0.0.1:8000/", "http://[::1]:8000/",
+     "http://x:1/", "http://x:65535/", "http://x:/"],
 )
 def test_url_accepts_http_and_https(good):
     assert build_parser().parse_args([good]).url == good

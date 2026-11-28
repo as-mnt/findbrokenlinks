@@ -293,7 +293,7 @@ YAML того же формата, что `patterns/builtin.yaml`:
 ## CLI: справка
 
 ```
-findbrokenlinks <URL> [options]      URL: http:// или https:// с хостом, иначе exit 2
+findbrokenlinks <URL> [options]      URL: http:// или https:// с хостом (порт 1–65535), иначе exit 2
 
 Scope:
   --mode {page,internal,internal+external}   default: internal+external
@@ -353,7 +353,7 @@ Misc:
 |---|---|
 | `0` | нет находок на пороге `--fail-on` и выше |
 | `1` | есть находка на пороге `--fail-on` или выше |
-| `2` | ошибка аргументов: argparse (в том числе стартовый URL не `http(s)://` с хостом), `UsageError` (неизвестный формат, плейсхолдер в `-o`), битый `--patterns` |
+| `2` | ошибка аргументов: argparse (в том числе стартовый URL не `http(s)://` с хостом или с портом вне 1–65535), `UsageError` (неизвестный формат, плейсхолдер в `-o`), битый `--patterns` |
 | `3` | необработанное исключение в `main` (traceback в stderr) или непустой `internal_errors` после обхода; отчёт при этом записан, но неполный |
 
 `3` важнее `1`. Порог считается одной функцией `_fails()` для batch- и streaming-пути.
@@ -673,7 +673,7 @@ run-таргет, напр. `make run-json URL=https://site FLAGS=--insecure`).
   `findbrokenlinks/<версия> (+https://github.com/as-mnt/findbrokenlinks)`, одна константа
   `DEFAULT_USER_AGENT` для CLI и `Config` (решение 8).
 - **Стартовый URL проверяется** — argparse-валидатор `_http_url`: нужна схема `http` /
-  `https` и хост, иначе exit 2; без схемы сообщение подсказывает `https://…`. Раньше
+  `https` и хост, порт (если есть) — число 1–65535, иначе exit 2; без схемы сообщение подсказывает `https://…`. Раньше
   `docs.example.org` или `ftp://…` обходились как одна находка `NETWORK_ERROR`: exit 1,
   а с `--fail-on never` — зелёный job, в котором ничего не проверено. В action это
   вход `url`. Тесты в `test_cli_validation.py` и `test_gha.py`.
