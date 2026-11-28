@@ -10,6 +10,11 @@ The first public release will be 1.0.0, on PyPI and as a GitHub Action.
 
 ### Added
 
+- `--fail-on {error,warning,never}`: the lowest severity that makes the exit
+  code 1. The default, `error`, keeps the previous behavior.
+- Exit code 3 when the crawl failed or is incomplete: a crash, or a URL the
+  crawler could not process (it is logged and the crawl goes on, but the report
+  has a hole). Exit code 1 now always means "findings at the threshold".
 - `--version` flag.
 - Package metadata for PyPI: readme, PEP 639 license, project URLs, classifiers.
   The version has one source, `findbrokenlinks.__version__`.
@@ -47,6 +52,10 @@ The first public release will be 1.0.0, on PyPI and as a GitHub Action.
   headers, body cap), and broken sitemap URLs become findings.
 - Numeric options are validated when arguments are parsed; a bad value exits
   with code 2.
+- An unknown `--format` or an unknown placeholder in `-o` exits with code 2; it
+  used to exit with 1, the same code as "broken links found".
+- A `--patterns` file is loaded when arguments are parsed: an invalid one exits
+  with code 2 before the crawl starts instead of failing in the middle of it.
 
 ### Fixed
 

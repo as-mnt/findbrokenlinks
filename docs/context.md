@@ -125,6 +125,7 @@ findbrokenlinks/
     ├── test_sitemap.py                 # sitemap через Fetcher, его URL дают findings
     ├── test_version.py                 # --version == __version__ == metadata
     ├── test_release_script.py          # scripts/release.py: какие теги можно выпускать
+    ├── test_exit_codes.py              # 0/1/2/3 и --fail-on, batch и streaming
     ├── test_fixture_site.py            # краул tests/fixtures/site → ровно одна ошибка
     └── test_crawler_integration.py     # end-to-end по локальному серверу
 ```
@@ -172,6 +173,10 @@ seed → │  Config  │
   фетча — все накопленные ссылки немедленно прогоняются через контроли и эмитятся.
 - `on_finding` — sync-callback; стриминговый репортер пишет в файл с `flush()` после каждой
   находки, поэтому `tail -f` видит данные сразу.
+- Исключение при обработке одного URL (в `_worker`) или в `on_finding` не останавливает
+  обход: логируется, обход идёт дальше, а строка `"<url>: <Exc>: <msg>"` попадает в
+  `internal_errors` (необязательный параметр `crawl()`). CLI по непустому списку
+  выходит с кодом 3 — отчёт с дырами.
 
 ### Применяемые паттерны
 
@@ -302,8 +307,12 @@ Checks:
   --enable-checks code1,code2
   --disable-checks code1,code2
   --redirect-chain-threshold N   default: 3
-  --patterns PATH                user yaml для soft-404 (файл должен существовать)
+  --patterns PATH                user yaml для soft-404; файл должен существовать и
+                                 загружаться (проверяется при разборе аргументов → exit 2)
   --no-soft404-probe
+  --fail-on {error,warning,never}
+                                 с какого severity код выхода 1; default error,
+                                 never — всегда 0 (кроме 2 и 3)
 
 Output:
   --format fmt[,fmt...]          csv|tsv|json|jsonl|html|markdown|junit|sarif|grouped-json
@@ -320,7 +329,16 @@ Misc:
   --version                      напечатать "findbrokenlinks X.Y.Z" и выйти
 ```
 
-Exit code: `1` если есть `error`-уровня находки, иначе `0` — удобно для CI.
+Коды выхода (константы `EXIT_*` в `cli.py`):
+
+| Код | Когда |
+|---|---|
+| `0` | нет находок на пороге `--fail-on` и выше |
+| `1` | есть находка на пороге `--fail-on` или выше |
+| `2` | ошибка аргументов: argparse, `UsageError` (неизвестный формат, плейсхолдер в `-o`), битый `--patterns` |
+| `3` | необработанное исключение в `main` (traceback в stderr) или непустой `internal_errors` после обхода; отчёт при этом записан, но неполный |
+
+`3` важнее `1`. Порог считается одной функцией `_fails()` для batch- и streaming-пути.
 
 ## Релизный процесс
 
@@ -505,6 +523,18 @@ run-таргет, напр. `make run-json URL=https://site FLAGS=--insecure`).
   `release.yml` проверен `actionlint` (с shellcheck) и живым прогоном на теге
   `v1.0.0rc1`: пакет на TestPyPI, на PyPI ничего, wheel совпадает с проверенным
   артефактом. Ветки `pypi` / `github-release` / `major-tag` впервые пойдут на `v1.0.0`.
+
+- **Коды выхода и `--fail-on`, этап 3 roadmap.** `--fail-on {error,warning,never}`
+  (default `error` — прежнее поведение). Контракт 0/1/2/3. Неизвестный формат и
+  неизвестный плейсхолдер в `-o` раньше выходили через `SystemExit("…")` — это код
+  **1**, то же, что «нашлись битые ссылки»; теперь `UsageError` → `parser.error` → 2.
+  Битый `--patterns` раньше падал только внутри обхода; теперь проверяется при разборе
+  аргументов → 2. Краулер глушил исключения по одному URL (`_worker`) и в
+  `on_finding` — баг мог тихо укоротить отчёт при exit 0; теперь они собираются в
+  `internal_errors` и дают 3. Ранги severity — общая константа `SEVERITY_RANK` в
+  `models.py`. Тесты: `tests/test_exit_codes.py` (каждый код в обоих путях, порог ×
+  severity, реальный баг в воркере на фикстуре), содержимое `--patterns` в
+  `test_cli_validation.py`.
 
 ## Что осталось вне первой итерации
 

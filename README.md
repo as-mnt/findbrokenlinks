@@ -45,7 +45,8 @@ edits needed.
 - **HTML coverage** beyond `<a href>`: also checks `<img src>`,
   `<script src>`, `<link href>`.
 - **Extensible**: new check = one file + `@register`. Same for report formats.
-- **CI-friendly**: exits non-zero if any `error`-severity finding; JUnit output
+- **CI-friendly**: exit code `1` when a finding reaches `--fail-on` (default
+  `error`), `3` when the crawl itself failed, so CI can tell the two apart; JUnit output
   slots into CI test reports (GitHub Actions, GitLab, Jenkins). SARIF is not yet
   accepted by GitHub Code Scanning, see "CI integration" below.
 
@@ -139,8 +140,11 @@ Checks:
   --enable-checks code1,code2
   --disable-checks code1,code2
   --redirect-chain-threshold N   default: 3
-  --patterns PATH                user soft-404 patterns YAML
+  --patterns PATH                user soft-404 patterns YAML (checked at startup)
   --no-soft404-probe
+  --fail-on {error,warning,never}
+                                 lowest severity that makes the exit code 1
+                                 (default: error); never: exit 0 whatever is found
 
 Output:
   --format fmt[,fmt...]          csv|tsv|json|jsonl|html|markdown|junit|sarif|grouped-json
@@ -313,8 +317,22 @@ static fixture site (`tests/fixtures/site/`) — no network access required for 
 
 ## CI integration
 
-The CLI returns exit code `1` whenever an `error`-severity finding is present,
-so a basic GitHub Actions step is enough:
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | no finding at or above `--fail-on` (default `error`) |
+| `1` | at least one finding at or above `--fail-on` |
+| `2` | bad arguments: unknown option or format, invalid `--patterns` file, … |
+| `3` | the crawl failed or is incomplete (a crash, or a URL the crawler could not process); the report, if written, is partial |
+
+`3` takes precedence over `1`: an incomplete report can't vouch for the site.
+`--fail-on warning` also fails on the warning-level checks: anti-bot blocks,
+redirect chains, redirects to the home page, both soft-404 detectors and an
+incomplete TLS certificate chain. `--fail-on never` keeps the job green and
+leaves the verdict to the report.
+
+A basic GitHub Actions step is enough:
 
 ```yaml
 - run: pip install git+https://github.com/as-mnt/findbrokenlinks
