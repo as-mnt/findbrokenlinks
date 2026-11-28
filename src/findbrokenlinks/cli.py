@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TextIO
 from urllib.parse import urlsplit
 
+from findbrokenlinks import __version__
 from findbrokenlinks.config import Config
 from findbrokenlinks.crawler import crawl
 from findbrokenlinks.reporters import REGISTRY as REPORTER_REGISTRY  # noqa: F401 — side effects
@@ -231,6 +232,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p.add_argument("-v", "--verbose", action="store_true")
     p.add_argument("--log-file", type=Path, default=None)
+    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return p
 
 

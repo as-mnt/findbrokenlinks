@@ -1,14 +1,31 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "findbrokenlinks"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Async broken-link crawler with pluggable checks and reporters"
+readme = "README.md"
 requires-python = ">=3.11"
-license = {text = "MIT"}
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{name = "findbrokenlinks contributors"}]
+keywords = ["broken links", "link checker", "crawler", "soft 404", "ci"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: System Administrators",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Internet :: WWW/HTTP :: Site Management :: Link Checking",
+    "Topic :: Software Development :: Quality Assurance",
+]
 dependencies = [
     "httpx[http2]>=0.27",
     "beautifulsoup4>=4.12",
@@ -26,16 +43,29 @@ dev = [
     "ruff",
     "mypy>=1.10",
     "types-PyYAML>=6",
+    "build>=1.2",
+    "twine>=6.1",
 ]
 
 [project.scripts]
 findbrokenlinks = "findbrokenlinks.cli:main"
 
+[project.urls]
+Homepage = "https://github.com/as-mnt/findbrokenlinks"
+Source = "https://github.com/as-mnt/findbrokenlinks"
+Issues = "https://github.com/as-mnt/findbrokenlinks/issues"
+Changelog = "https://github.com/as-mnt/findbrokenlinks/blob/main/CHANGELOG.md"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.dynamic]
+# Single source of the version: findbrokenlinks/__init__.py. setuptools reads it
+# statically (AST), without importing the package.
+version = {attr = "findbrokenlinks.__version__"}
+
 [tool.setuptools.package-data]
-findbrokenlinks = ["patterns/*.yaml", "templates/*.html.j2", "templates/*.md.j2"]
+findbrokenlinks = ["patterns/*.yaml"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
