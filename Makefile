@@ -48,10 +48,10 @@ test-integration: install-dev ## Run only the live-server integration test
 	$(PYTEST) tests/test_crawler_integration.py
 
 lint: install-dev ## Lint with ruff
-	$(BIN)/ruff check src tests
+	$(BIN)/ruff check src tests scripts
 
 typecheck: install-dev ## Static typecheck with mypy
-	$(BIN)/mypy src/findbrokenlinks
+	$(BIN)/mypy src/findbrokenlinks scripts
 
 # Mirrors the GitHub Actions CI pipeline (.github/workflows/ci.yml): same three
 # gates that block merges remotely run locally in the same order. Run this
