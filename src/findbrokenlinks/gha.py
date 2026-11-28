@@ -465,10 +465,13 @@ def _annotation_title(group: Mapping[str, Any]) -> str:
 
 
 def _remove_stale_reports(inputs: Inputs) -> None:
-    """Remove the files this run is about to write. If the crawl crashes before
-    writing them, a copy left in the same directory by an earlier run must not
-    pass for this run's result (outputs, summary, a SARIF upload)."""
-    for name in [*(cli.report_file_name(f) for f in inputs.formats), SUMMARY_FILE]:
+    """Remove every report an earlier run may have left in the directory, of
+    any format, not only this run's. If the crawl crashes before writing its
+    files, an old copy must not pass for this run's result (outputs, summary, a
+    SARIF upload); a format this run does not write must not end up in the
+    artifact uploaded from report-dir. Other files are left alone."""
+    formats = sorted(REPORTER_REGISTRY)
+    for name in [*(cli.report_file_name(f) for f in formats), SUMMARY_FILE]:
         path = inputs.output_dir / name
         if path.is_file():
             path.unlink()

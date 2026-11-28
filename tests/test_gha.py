@@ -426,6 +426,21 @@ def test_crash_does_not_reuse_an_earlier_report(tmp_path, monkeypatch):
     assert "the crawl failed (exit code 3) and wrote no report" in summary
 
 
+def test_rerun_removes_reports_of_every_format(fixture_site, tmp_path):
+    # Two runs in one job with the same report-dir; the second does not ask for
+    # html. The first run's html.html used to stay and reach the second run's
+    # artifact.
+    report_dir = tmp_path / "reports"
+    _run(_env(tmp_path, url=fixture_site, args="--rate-limit 0", formats="html,junit"))
+    assert (report_dir / "html.html").is_file()
+    (report_dir / "notes.txt").write_text("not a report")
+
+    _run(_env(tmp_path, url=fixture_site, args="--rate-limit 0"))
+
+    files = sorted(p.name for p in report_dir.iterdir())
+    assert files == ["grouped-json.json", "notes.txt", "sarif.sarif", "summary.md"]
+
+
 def test_bug_in_the_action_exits_3_not_1(fixture_site, tmp_path, monkeypatch, capsys):
     # An unhandled exception would exit 1: "broken links found".
     def broken(**kwargs):
