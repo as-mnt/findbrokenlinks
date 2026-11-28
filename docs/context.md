@@ -48,6 +48,7 @@
 ```
 findbrokenlinks/
 ├── .github/workflows/ci.yml            # GitHub Actions: тесты + lint + package
+├── .github/workflows/release.yml       # по тегу v*.*.*: verify → build → TestPyPI → PyPI → release
 ├── .gitignore
 ├── CHANGELOG.md                        # Keep a Changelog; [Unreleased] станет [1.0.0]
 ├── LICENSE                             # MIT
@@ -60,6 +61,7 @@ findbrokenlinks/
 │   ├── roadmap.md                      # план 1.0.0: PyPI + GitHub Action, этапы 0–6
 │   └── context.md                      # этот файл
 ├── scripts/
+│   ├── release.py                      # проверки релиза: тег ↔ __version__, CHANGELOG, vN
 │   └── smoke-wheel.sh                  # wheel → чистый venv → --version, паттерны, краул фикстуры
 ├── src/findbrokenlinks/
 │   ├── __init__.py                     # __version__ — единственный источник версии
@@ -122,6 +124,7 @@ findbrokenlinks/
     ├── test_output_templates.py        # {host}/{date}/… в -o и --output-dir
     ├── test_sitemap.py                 # sitemap через Fetcher, его URL дают findings
     ├── test_version.py                 # --version == __version__ == metadata
+    ├── test_release_script.py          # scripts/release.py: какие теги можно выпускать
     ├── test_fixture_site.py            # краул tests/fixtures/site → ровно одна ошибка
     └── test_crawler_integration.py     # end-to-end по локальному серверу
 ```
@@ -319,6 +322,44 @@ Misc:
 
 Exit code: `1` если есть `error`-уровня находки, иначе `0` — удобно для CI.
 
+## Релизный процесс
+
+`.github/workflows/release.yml` запускается push-ем тега `v*.*.*`. Всё, что решает,
+можно ли выпускать, — в `scripts/release.py` (тесты: `tests/test_release_script.py`);
+в YAML только связка шагов. Загрузка — trusted publishing (OIDC), токенов в секретах нет.
+
+**Кандидат** (`vX.Y.ZrcN`, также `aN`/`bN`) — репетиция, уходит только на TestPyPI:
+
+```bash
+# src/findbrokenlinks/__init__.py: __version__ = "1.0.0rc1"; коммит в main
+git tag v1.0.0rc1 && git push origin v1.0.0rc1
+```
+
+**Стабильная версия** (`vX.Y.Z`): в `__init__.py` `__version__ = "X.Y.Z"`, в
+`CHANGELOG.md` `## [Unreleased]` → `## [X.Y.Z] - YYYY-MM-DD`, коммит в `main`, тег,
+push. После TestPyPI job `pypi` ждёт подтверждения владельца в Actions (environment
+`pypi` с required reviewer), потом GitHub Release с секцией CHANGELOG и файлами
+`dist/`, потом плавающий тег `vN` переставляется на релиз (для `>= 1.0.0`).
+
+Что проверяется до любой загрузки (job `verify`, затем `build`):
+
+| Проверка | Зачем |
+|---|---|
+| тег = `v` + `__version__`, канонический PEP 440 (`X.Y.Z` / `X.Y.ZrcN`) | тег, версия и имена файлов в `dist/` — одна строка |
+| тегированный коммит есть в `main` | не выпускать из случайной ветки |
+| для стабильной — непустая секция `## [X.Y.Z]` в CHANGELOG | иначе GitHub Release упал бы уже после загрузки на PyPI |
+| у environment `pypi` есть required reviewer (для кандидата — только warning) | job с несуществующим environment создаёт его без защиты, и загрузка ушла бы без подтверждения |
+| `twine check --strict`, в `dist/` ровно sdist + wheel этой версии | на PyPI не перезалить |
+| `scripts/smoke-wheel.sh` на этом же wheel | загружается ровно проверенный файл (артефакт `dist`) |
+
+Одна и та же версия на PyPI и TestPyPI второй раз не принимается: каждая репетиция —
+новый `rcN`. Для TestPyPI стоит `skip-existing`, чтобы перезапуск стабильного релиза
+(если упал более поздний job) прошёл мимо уже загруженной версии.
+
+Однократная настройка (владелец): «pending publisher» на PyPI и TestPyPI (владелец
+`as-mnt`, репо `findbrokenlinks`, workflow `release.yml`, environment `pypi` /
+`testpypi`) и environments `pypi` (required reviewer) и `testpypi` в настройках репо.
+
 ## Команды Makefile
 
 | Цель | Назначение |
@@ -326,7 +367,7 @@ Exit code: `1` если есть `error`-уровня находки, иначе
 | `make help` | Список целей |
 | `make install` / `install-dev` | venv + runtime / +dev зависимости |
 | `make test` / `test-unit` / `test-integration` | Тесты |
-| `make lint` / `typecheck` | ruff / mypy |
+| `make lint` / `typecheck` | ruff / mypy (`src`, `tests`, `scripts`) |
 | `make check` | **lint + typecheck + test одной командой** — повторяет CI-пайплайн локально, запускать перед `git push` |
 | `make package` | То же, что CI-job `package`: sdist + wheel в `dist/`, `twine check --strict`, `scripts/smoke-wheel.sh` (нужна сеть) |
 | `make run URL=…` | Дефолтный обход |
@@ -453,6 +494,11 @@ run-таргет, напр. `make run-json URL=https://site FLAGS=--insecure`).
   (`if not p.exists(): continue`), поэтому опечатка в имени пользовательского YAML
   молча выкидывала его паттерны. Теперь argparse-валидатор `_existing_file`: нет файла
   или это каталог → exit 2 со ссылкой на флаг. Тесты в `test_cli_validation.py`.
+
+- **Релизный пайплайн, этап 2 roadmap** — `release.yml` + `scripts/release.py`
+  (см. «Релизный процесс»). `scripts/` теперь тоже под ruff и mypy (Makefile и CI).
+  `release.yml` проверен `actionlint` (с shellcheck); живой прогон — на теге
+  `v1.0.0rc1` после настройки владельцем PyPI/TestPyPI и environments.
 
 ## Что осталось вне первой итерации
 
