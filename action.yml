@@ -38,7 +38,8 @@ inputs:
       Default: a new directory for each run, $RUNNER_TEMP/findbrokenlinks/<host>
       (then <host>-2, …); the report-dir output gives its path. In a directory
       given here, reports an earlier run left, of any format, and its
-      summary.md are removed first; other files stay.
+      summary.md are removed first; other files stay. So do not give the
+      repository root ("."): its summary.md or json.json would be removed too.
     default: ''
   sarif-anchor:
     description: >-
