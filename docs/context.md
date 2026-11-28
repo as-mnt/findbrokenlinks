@@ -67,6 +67,7 @@ findbrokenlinks/
 │   ├── roadmap.md                      # план 1.0.0: PyPI + GitHub Action, этапы 0–6
 │   └── context.md                      # этот файл
 ├── scripts/
+│   ├── check_site_args.py              # форма check-site.yml → `args` action-а
 │   ├── release.py                      # проверки релиза: тег ↔ __version__, CHANGELOG, vN
 │   └── smoke-wheel.sh                  # wheel → чистый venv → --version, паттерны, краул фикстуры
 ├── src/findbrokenlinks/
@@ -134,6 +135,7 @@ findbrokenlinks/
     ├── test_sitemap.py                 # sitemap через Fetcher, его URL дают findings
     ├── test_version.py                 # --version == __version__ == metadata
     ├── test_release_script.py          # scripts/release.py: какие теги можно выпускать
+    ├── test_check_site.py              # форма check-site.yml ↔ опции и умолчания CLI
     ├── test_exit_codes.py              # 0/1/2/3 и --fail-on, batch и streaming
     ├── test_gha.py                     # action: связка action.yml ↔ gha, входы, коды, сводка
     ├── test_fixture_site.py            # краул tests/fixtures/site → ровно одна ошибка
@@ -432,10 +434,20 @@ SARIF action не загружает: для этого нужны `security-eve
 репо ещё и GitHub Code Security.
 
 `.github/workflows/check-site.yml` — проверка любого сайта вручную: Actions → «Check a
-site» → «Run workflow» или `gh workflow run check-site.yml -f url=…`. Входы `url`, `mode`,
-`fail-on` (по умолчанию `never`), `args`; отчёты (`grouped-json`, `sarif`, `html`, `csv`) —
-артефакт `findbrokenlinks-report`. SARIF в Code Scanning этого репо не грузится: алертам
-про чужие сайты там не место.
+site» → «Run workflow» или `gh workflow run check-site.yml -f url=… -f depth=2`. В форме
+21 поле (GitHub разрешает 25): `url`, `mode`, `fail-on` (по умолчанию `never`, не `error`:
+проверка чужого сайта не должна валить запуск), все опции обхода со значениями CLI по
+умолчанию (числа — `number`, флаги — `boolean`), `formats` (`html,csv`) и `args` для
+остального. Пустые `user-agent`, `enable-checks`, `disable-checks` — значение CLI (в
+User-Agent версия, вписывать её в форму нельзя). Форма уходит в
+`scripts/check_site_args.py` одним JSON в env (`toJSON(inputs)`), в скрипт ничего не
+подставляется; он собирает `args` через `shlex.join`, пустое поле — опции нет (так и при
+запуске без формы), перевод строки в значении — ошибка: иначе он задал бы ещё один output.
+`tests/test_check_site.py`: аргументы из значений формы по умолчанию argparse разбирает
+ровно в свои умолчания; каждая опция CLI — поле формы или в списке исключённых с причиной
+(`-o`, `--output-dir`, `--sarif-anchor`, `--log-file`, `--patterns`). Отчёты (`grouped-json`,
+`sarif` и `formats`) — артефакт `findbrokenlinks-report`. SARIF в Code Scanning этого репо
+не грузится: алертам про чужие сайты там не место.
 
 ## SARIF и GitHub Code Scanning
 
@@ -707,6 +719,9 @@ run-таргет, напр. `make run-json URL=https://site FLAGS=--insecure`).
   путь с `/` на конце и `\`. Собственные `::warning` action-а в шаге (`printed`)
   вычитаются из лимита аннотаций. `get_reporter` создаёт репортер без аргументов, если
   его `__init__` их не принимает.
+- **Форма `check-site.yml` со всеми опциями** — см. раздел «GitHub Action». У самого
+  action-а для 1.0 отдельных входов на каждую опцию нет, остальное — через `args`
+  (решение 21).
 
 ## Что осталось вне первой итерации
 

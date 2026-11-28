@@ -2,7 +2,11 @@ name: Check a site
 
 # Manual check of any site with the action in this repository: Actions →
 # "Check a site" → "Run workflow", or
-#   gh workflow run check-site.yml -f url=https://example.com
+#   gh workflow run check-site.yml -f url=https://example.com -f depth=2
+# The form has every crawler option with the CLI's default (fail-on aside:
+# never, so that a check of someone else's site does not fail the run);
+# tests/test_check_site.py keeps them in step with the CLI. An empty field, or
+# one not given to gh, means the CLI default. GitHub allows 25 fields.
 # The job summary has the totals and the top targets; the reports are an
 # artifact. SARIF is not uploaded to Code Scanning: alerts about other sites do
 # not belong in this repository's Security tab.
@@ -22,8 +26,72 @@ on:
         type: choice
         options: [never, error, warning]
         default: never
+      depth:
+        description: --depth, link levels from the start URL (0 = no limit)
+        type: number
+        default: 0
+      max-pages:
+        description: --max-pages, cap on URLs queued (0 = no limit)
+        type: number
+        default: 10000
+      rate-limit:
+        description: --rate-limit, requests per second (0 = no limit)
+        type: number
+        default: 5
+      concurrency:
+        description: --concurrency, requests at a time
+        type: number
+        default: 10
+      timeout:
+        description: --timeout, seconds per request
+        type: number
+        default: 15
+      max-redirects:
+        description: --max-redirects, redirect hops to follow (0 = none)
+        type: number
+        default: 10
+      max-body-bytes:
+        description: --max-body-bytes, cap on a text response body
+        type: number
+        default: 1048576
+      redirect-chain-threshold:
+        description: --redirect-chain-threshold, REDIRECT_CHAIN from this many hops
+        type: number
+        default: 3
+      use-sitemap:
+        description: --use-sitemap, also queue the URLs of /sitemap.xml
+        type: boolean
+        default: false
+      ignore-robots:
+        description: --ignore-robots, do not read robots.txt
+        type: boolean
+        default: false
+      insecure:
+        description: --insecure, do not verify TLS certificates
+        type: boolean
+        default: false
+      soft404-probe:
+        description: SOFT_404_PROBE's request for a missing page per host (off = --no-soft404-probe)
+        type: boolean
+        default: true
+      verbose:
+        description: --verbose, debug log
+        type: boolean
+        default: false
+      user-agent:
+        description: --user-agent; empty = findbrokenlinks/<version> (+project URL)
+        default: ''
+      enable-checks:
+        description: --enable-checks, only these, comma-separated (empty = all)
+        default: ''
+      disable-checks:
+        description: --disable-checks, comma-separated, e.g. ANTIBOT_BLOCKED,REDIRECT_CHAIN
+        default: ''
+      formats:
+        description: Reports besides grouped-json and sarif, comma-separated
+        default: html,csv
       args:
-        description: Other options, e.g. --depth 2 --rate-limit 2
+        description: Other options, as shell words
         default: ''
 
 permissions:
@@ -36,7 +104,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Inputs go through with: into the action's env:, never into a script.
+      # The form goes in as JSON in env, never into the script itself.
+      - name: Crawler options from the form
+        id: options
+        env:
+          INPUTS: ${{ toJSON(inputs) }}
+        run: python3 scripts/check_site_args.py
+
       - name: Check links
         id: fbl
         uses: ./
@@ -44,8 +118,8 @@ jobs:
           url: ${{ inputs.url }}
           mode: ${{ inputs.mode }}
           fail-on: ${{ inputs.fail-on }}
-          args: ${{ inputs.args }}
-          formats: html,csv
+          formats: ${{ inputs.formats }}
+          args: ${{ steps.options.outputs.args }}
 
       # Also after a failed check; not when the action wrote no reports (bad inputs).
       - name: Upload the reports
