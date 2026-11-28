@@ -50,6 +50,9 @@ The first public release will be 1.0.0, on PyPI and as a GitHub Action.
 
 ### Changed
 
+- `junit` and `sarif` reports leave out `info` findings: in junit each was a
+  failed test even with exit code 0, in Code Scanning an alert with nothing to
+  fix. The other formats keep them.
 - SARIF has one result per check and target (`final_url`) instead of one per
   link and page: a broken footer link is one alert. Source pages are a count
   and a sample. Each result carries `partialFingerprints.primaryLocationLineHash`

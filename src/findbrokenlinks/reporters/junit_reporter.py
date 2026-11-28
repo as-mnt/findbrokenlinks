@@ -4,7 +4,7 @@ from collections import defaultdict
 from xml.etree.ElementTree import Element, SubElement, tostring
 
 from findbrokenlinks.models import Finding
-from findbrokenlinks.reporters.base import Reporter, register
+from findbrokenlinks.reporters.base import Reporter, register, without_info
 
 
 @register
@@ -12,12 +12,15 @@ class JunitReporter(Reporter):
     """Emit a JUnit XML where each broken link is a failed testcase.
 
     Suites are grouped by source page so CI dashboards show issues per page.
+    Info findings are left out: a failed test with exit code 0 would read as a
+    contradiction (see without_info).
     """
 
     name = "junit"
     file_ext = "xml"
 
     def render(self, findings: list[Finding]) -> str:
+        findings = without_info(findings)
         suites = Element("testsuites")
         grouped: dict[str, list[Finding]] = defaultdict(list)
         for f in findings:

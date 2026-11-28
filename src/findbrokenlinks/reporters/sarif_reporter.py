@@ -3,6 +3,8 @@
 One result per rule and target (``final_url``, see :mod:`findbrokenlinks.targets`):
 a broken link in a site-wide footer is one alert, not one per page. The
 source pages are a count and a sample in the message and in ``properties``.
+Info findings are left out: each result is a Code Scanning alert, and a note
+about the site has nothing to fix.
 GitHub Code Scanning accepts up to 25,000 results per run and keeps only 5,000
 of a larger upload, so grouping is what keeps a big site's report whole.
 
@@ -34,7 +36,7 @@ from findbrokenlinks.checks.base import REGISTRY as CHECKS_REGISTRY
 from findbrokenlinks.checks.base import Check
 from findbrokenlinks.config import PROJECT_URL
 from findbrokenlinks.models import SEVERITY_RANK, Finding
-from findbrokenlinks.reporters.base import Reporter, register
+from findbrokenlinks.reporters.base import Reporter, register, without_info
 from findbrokenlinks.targets import describe_target, group_by_target, shorten, target_record
 
 _SARIF_LEVEL = {"error": "error", "warning": "warning", "info": "note"}
@@ -83,7 +85,9 @@ class SarifReporter(Reporter):
     def render(self, findings: list[Finding]) -> str:
         anchor = self.config.sarif_anchor if self.config is not None else None
         results = []
-        for final_url, group in group_by_target(findings).items():
+        # No info results: in Code Scanning each is an alert, and a note about
+        # the site has nothing to fix (see without_info).
+        for final_url, group in group_by_target(without_info(findings)).items():
             rule_ids = dict.fromkeys(i.code for f in group for i in f.issues)
             for rule_id in rule_ids:
                 rule_findings = [

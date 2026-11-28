@@ -215,6 +215,11 @@ Every reporter produces the same fields per finding:
 
 HTML and Markdown reports additionally **group findings by source page**.
 
+`junit` and `sarif` leave out `info` findings. In them every entry asks for a
+fix: a failed test, an alert in GitHub Code Scanning. An `info` finding is a
+note about the site, such as "content is not compared on this host"
+(`SOFT_404_PROBE`); the other formats keep it.
+
 ## Extending: add a new check
 
 No core edits required. Create `src/findbrokenlinks/checks/my_check.py`:

@@ -207,8 +207,8 @@ seed → │  Config  │
 | `json` | ❌ | Единый документ с `summary` и массивом — нужны все находки |
 | `html` | ❌ | Группировка по `source_page`, нужны все |
 | `markdown` | ❌ | То же |
-| `junit` | ❌ | Агрегированные `<testsuite tests=N failures=N>` |
-| `sarif` | ❌ | Единый run-объект |
+| `junit` | ❌ | Агрегированные `<testsuite tests=N failures=N>`; без находок `info` (`without_info`) |
+| `sarif` | ❌ | Единый run-объект; без находок `info` (`without_info`) |
 | `grouped-json` | ❌ | Aggregation по `final_url` требует знания всех findings |
 
 CLI автоматически выбирает streaming-путь, если выбран **один** streamable формат. Multi-format

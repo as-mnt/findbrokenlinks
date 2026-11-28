@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import inspect
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, ClassVar, TextIO
@@ -40,6 +41,22 @@ class Reporter(ABC):
 
     def stream_finish(self, out: TextIO) -> None:  # noqa: B027
         """Emit any footer / closing tokens. Called once after the last finding."""
+
+
+def without_info(findings: list[Finding]) -> list[Finding]:
+    """The findings without their info issues; a finding left with none is
+    dropped. For reports where every entry asks for a fix: a failed test in
+    junit, an alert in Code Scanning. An info finding is a note about the site
+    (SOFT_404_PROBE: "content is not compared on this host"), not a defect;
+    the other reports and the Action's summary keep it."""
+    kept = []
+    for f in findings:
+        issues = [i for i in f.issues if i.severity != "info"]
+        if len(issues) == len(f.issues):
+            kept.append(f)
+        elif issues:
+            kept.append(dataclasses.replace(f, issues=issues))
+    return kept
 
 
 REGISTRY: dict[str, type[Reporter]] = {}
