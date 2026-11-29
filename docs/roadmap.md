@@ -173,6 +173,22 @@ pipx install findbrokenlinks
     `https://old.site.com/` → `https://site.com/not-found` по-прежнему помечается.
     Варианты «вернуть освобождение по любому хосту» и «оставить» не выбраны.
 
+Принято 2026-11-29, перед этапом 6:
+
+23. **Этап 6 — в ветке `release-1.0.0` и PR в `main`**, PR открываю я (`gh pr create`),
+    `main` до конца ревью не трогается. PR — последнее ревью перед тегом; что в нём не
+    просмотрено после второго ревью — `c2fcc31..release-1.0.0`: форма `check-site.yml`,
+    решение 22 и сам этап 6. Кандидата `1.0.0rc2` не будет: тег обязан быть в `main`, а
+    `release.yml` уже прошёл репетицию на `v1.0.0rc1`.
+
+Принято 2026-11-29, после одобрения PR #1, перед тегом:
+
+24. **`httpx[http2]>=0.27,<1`.** Метаданные выпущенной версии на PyPI не меняются: без
+    границы свежая установка 1.0.0 (и `@v1`: action берёт зависимости с PyPI) взяла бы
+    httpx 1.0, мажорную версию, которой можно ломать API, и починить это смог бы только
+    1.0.1. Цена — поддержать httpx 1.0 можно будет только новым релизом. Остальным
+    зависимостям граница не нужна.
+
 ## Этап 0. Спайк SARIF (≈30 мин)
 
 В отдельной ветке загрузить через `github/codeql-action/upload-sarif` текущий SARIF
@@ -647,6 +663,45 @@ docs/no-such-file.md`, оба SARIF загружены `upload-sarif@v4` в ра
   три примера из README, загрузка SARIF; потом удалить ветку и анализы.
 - Тег `v1.0.0` → TestPyPI → PyPI (после ручного подтверждения) → GitHub Release → `v1`.
 - После релиза — один прогон с `uses: as-mnt/findbrokenlinks@v1`.
+
+### Статус (2026-11-29): сделано до тега
+
+Ветка `release-1.0.0` (решение 23): `99ad463` — README (PyPI, раздел «GitHub Action»),
+`tests/test_readme.py`; `71187ad` — `__version__ = "1.0.0"`, CHANGELOG `[1.0.0]`. Проверено
+локально: `make check` (370 тестов), `make package`, `release.py verify v1.0.0` →
+`major_tag=v1`, `actionlint` с shellcheck по трём примерам README.
+
+**Проверка до тега** — временная ветка `try-1.0.0` (`9d9329c`): три примера README,
+собранные из его блоков скриптом; изменены только `@v1` → `@release-1.0.0`, триггер
+(`on: push`: расписание и ручной запуск на не-главной ветке не работают) и адреса.
+- [Пример 1](https://github.com/as-mnt/findbrokenlinks/actions/runs/46234161340), сайт по
+  расписанию, на `https://example.com` как есть, без checkout: зелёный, `findbrokenlinks
+  1.0.0`, 0 находок, артефакт `link-report` выгружен.
+- [Пример 2](https://github.com/as-mnt/findbrokenlinks/actions/runs/46234161324), mkdocs
+  в том же job: сайт из двух страниц с `site_url: https://docs.example.org/` и битой
+  ссылкой `old-page/`. Красный, как и должен: ровно одна находка (`old-page/` 404), код 1,
+  аннотация `findbrokenlinks: HTTP_ERROR (404)`. Сервер в фоне пережил свой шаг, `curl`
+  дождался его. Все 16 запросов — на localhost: `<link rel="canonical">` на
+  `docs.example.org` и скрипт highlight.js с cdnjs (тема mkdocs, проверено локальной
+  сборкой) `mode: internal` не трогает.
+- [Пример 3](https://github.com/as-mnt/findbrokenlinks/actions/runs/46234161311), Code
+  Scanning, на фикстуре `tests/fixtures/site`, поднятой на localhost: зелёный, анализ
+  `findbrokenlinks/try-1.0.0` — 1 результат, 7 правил, `findbrokenlinks 1.0.0`, без
+  ошибок; алерт #18 `HTTP_ERROR` на `.github/workflows/try-sarif.yml:1`.
+
+Анализ удалён через API (`confirm_delete`), алерт #18 ушёл с ним, анализов в репо нет;
+ветка `try-1.0.0` удалена, прогоны остались.
+
+Отклонения от плана:
+- Раздел «GitHub Action» — сразу после «Quick start», а не рядом с «CI integration»: для
+  1.0 это основной способ подключения.
+- В примере SARIF у `upload-sarif` нет `if: always()`: после упавшего обхода (код 3)
+  неполный отчёт закрыл бы алерты, до которых обход не дошёл. С `fail-on: never` шаг
+  падает только на кодах 2 и 3.
+- `tests/test_readme.py` — сверх плана: без него таблицы README отстанут от `action.yml`.
+
+Осталось: ревью PR (диапазон `c2fcc31..release-1.0.0`), мерж, тег `v1.0.0` на коммите из
+`main` — по отдельной команде владельца, прогон с `@v1` после релиза.
 
 ## Оценка
 

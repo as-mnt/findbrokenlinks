@@ -27,7 +27,7 @@ classifiers = [
     "Topic :: Software Development :: Quality Assurance",
 ]
 dependencies = [
-    "httpx[http2]>=0.27",
+    "httpx[http2]>=0.27,<1",  # a major may break the API; a release's pins never change
     "beautifulsoup4>=4.12",
     "lxml>=5.0",
     "pyyaml>=6.0",
