@@ -90,8 +90,9 @@ The first public release will be 1.0.0, on PyPI and as a GitHub Action.
   same as its not-found page: example.com, or a single-page application, where
   it warned on every page. It now compares bodies there no more and reports that
   once, as an `info` finding on the home page; links redirected to the
-  not-found page are still flagged. A home page is never flagged, unless the
-  link ends up on another host. With the check disabled, the probe sends no
+  not-found page are still flagged. A link to a home page is not flagged when
+  it stays on its host or lands where that host's home page does (a `www.`
+  alias). With the check disabled, the probe sends no
   requests.
 - In `internal` and `internal+external` modes, a page reached through a redirect
   to another host is no longer parsed for links.

@@ -319,3 +319,31 @@ def test_soft404_probe_flags_another_hosts_home_page():
     target = _fetch(url="https://old.example.com/", final_url="https://example.com/404", body=body)
     issue = Soft404ProbeCheck().evaluate(_link("https://old.example.com/"), target, ctx)
     assert issue is not None and issue.details["reason"] == "final_url_match"
+
+    # Knowing where example.com's home page lands changes nothing here: not there.
+    ctx = _ctx(
+        baselines={"example.com": dataclasses.replace(baseline, home_final_url="https://example.com/")}
+    )
+    issue = Soft404ProbeCheck().evaluate(_link("https://old.example.com/"), target, ctx)
+    assert issue is not None and issue.details["reason"] == "final_url_match"
+
+
+@pytest.mark.parametrize("alias", ["https://www.example.com/", "https://old.example.com/"])
+def test_soft404_probe_spares_an_alias_of_the_home_page(alias):
+    # Unknown addresses go to "/", so the baseline lands on the home page. A link
+    # to another host's "/" that lands there too is an alias of the home page:
+    # 3fecc05 flagged it.
+    body = "<html><body><p>Welcome</p></body></html>"
+    baseline = dataclasses.replace(
+        baseline_from_fetch(
+            _fetch(url="https://example.com/__probe__", final_url="https://example.com/", body=body)
+        ),
+        compare_body=False,
+        home_final_url="https://example.com/",
+    )
+    ctx = _ctx(baselines={"example.com": baseline})
+    target = _fetch(url=alias, final_url="https://example.com/", body=body)
+    assert Soft404ProbeCheck().evaluate(_link(alias), target, ctx) is None
+    # A page redirected to the home page is still one.
+    old = _fetch(url="https://www.example.com/old", final_url="https://example.com/", body=body)
+    assert Soft404ProbeCheck().evaluate(_link(), old, ctx) is not None

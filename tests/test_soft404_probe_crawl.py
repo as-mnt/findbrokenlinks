@@ -167,3 +167,33 @@ async def test_workers_wait_for_the_baseline(serve_app):
         and any(i.code == "SOFT_404_PROBE" for i in f.issues)
     }
     assert flagged == {"sitemap", "a"}
+
+
+@pytest.mark.asyncio
+async def test_an_alias_of_the_home_page_is_not_a_soft_404(serve_app):
+    # Unknown addresses go to "/", and localhost is an alias of 127.0.0.1 (one
+    # server, two host names). The link to http://localhost:<port>/ lands on the
+    # home page, where the probe lands too: 3fecc05 flagged it as a soft 404.
+    async def endpoint(request):
+        port, path = request.url.port, request.url.path
+        if request.url.hostname == "localhost":
+            return RedirectResponse(f"http://127.0.0.1:{port}{path}", status_code=301)
+        if path == "/":
+            return HTMLResponse(
+                f"<html><body><h1>Welcome</h1><a href='/ok'>ok</a> <a href='/old'>old</a>"
+                f" <a href='http://localhost:{port}/'>home, another name</a></body></html>"
+            )
+        if path == "/ok":
+            return HTMLResponse(OK)
+        return RedirectResponse("/", status_code=302)
+
+    base = serve_app(Starlette(routes=[Route("/{path:path}", endpoint)]))
+    findings = await _crawl(base, mode="internal+external")
+
+    flagged = {
+        f"{urlsplit(f.link.url).hostname}{urlsplit(f.link.url).path}"
+        for f in findings
+        for i in f.issues
+        if i.code == "SOFT_404_PROBE" and i.severity == "warning"
+    }
+    assert flagged == {"127.0.0.1/old"}  # not "localhost/"

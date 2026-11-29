@@ -351,6 +351,8 @@ async def _probe_host(state: _CrawlState, host: str, url: str) -> None:
             home = await state.fetcher.fetch(home_url)
         except Exception:  # noqa: BLE001
             home = None
+        if home is not None and home.status is not None:
+            baseline = dataclasses.replace(baseline, home_final_url=home.final_url)
         if home is not None and body_matches(home, baseline):
             baseline = dataclasses.replace(baseline, compare_body=False)
             link = LinkRef(url=home_url, source_page=home_url, anchor=None, tag="probe")

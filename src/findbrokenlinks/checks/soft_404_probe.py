@@ -98,10 +98,15 @@ class Soft404ProbeCheck(Check):
             return None
         # The home page is what the baseline is checked against, never a soft 404
         # itself: on a site that sends both "/" and unknown addresses to /en/, the
-        # final_url rule below would flag every link to the home page. Only the
-        # home page of the host it ends up on: https://old.example.org/ that
-        # lands on example.org's not-found page is a dead link.
-        if is_home(fetch.url) and host_of(fetch.url) == host:
+        # final_url rule below would flag every link to the home page. A home page
+        # of the same host, or of another one that lands where this host's home
+        # page does (https://www.example.org/ on a site that sends unknown
+        # addresses to "/"). Not https://old.example.org/ that lands on
+        # example.org's not-found page: a dead link.
+        if is_home(fetch.url) and (
+            host_of(fetch.url) == host
+            or (baseline.home_final_url is not None and fetch.final_url == baseline.home_final_url)
+        ):
             return None
         # Final URL exactly matching baseline final_url is a strong signal (server redirects
         # unknown URLs to a generic page).

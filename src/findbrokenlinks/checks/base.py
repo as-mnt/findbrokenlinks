@@ -20,6 +20,10 @@ class Baseline404:
     # missing page from a real one in nothing, and only the redirect comparison
     # is left (the crawler decides, see _ensure_probe).
     compare_body: bool = True
+    # Where the host's home page ended up when the probe requested it; None when
+    # it was not requested or did not answer. A link to another host's "/" that
+    # lands there is an alias of the home page (www., http://), not a soft 404.
+    home_final_url: str | None = None
 
 
 @dataclass
