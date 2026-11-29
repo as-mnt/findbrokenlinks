@@ -656,6 +656,45 @@ docs/no-such-file.md`, оба SARIF загружены `upload-sarif@v4` в ра
 - Тег `v1.0.0` → TestPyPI → PyPI (после ручного подтверждения) → GitHub Release → `v1`.
 - После релиза — один прогон с `uses: as-mnt/findbrokenlinks@v1`.
 
+### Статус (2026-11-29): сделано до тега
+
+Ветка `release-1.0.0` (решение 23): `99ad463` — README (PyPI, раздел «GitHub Action»),
+`tests/test_readme.py`; `71187ad` — `__version__ = "1.0.0"`, CHANGELOG `[1.0.0]`. Проверено
+локально: `make check` (370 тестов), `make package`, `release.py verify v1.0.0` →
+`major_tag=v1`, `actionlint` с shellcheck по трём примерам README.
+
+**Проверка до тега** — временная ветка `try-1.0.0` (`9d9329c`): три примера README,
+собранные из его блоков скриптом; изменены только `@v1` → `@release-1.0.0`, триггер
+(`on: push`: расписание и ручной запуск на не-главной ветке не работают) и адреса.
+- [Пример 1](https://github.com/as-mnt/findbrokenlinks/actions/runs/46234161340), сайт по
+  расписанию, на `https://example.com` как есть, без checkout: зелёный, `findbrokenlinks
+  1.0.0`, 0 находок, артефакт `link-report` выгружен.
+- [Пример 2](https://github.com/as-mnt/findbrokenlinks/actions/runs/46234161324), mkdocs
+  в том же job: сайт из двух страниц с `site_url: https://docs.example.org/` и битой
+  ссылкой `old-page/`. Красный, как и должен: ровно одна находка (`old-page/` 404), код 1,
+  аннотация `findbrokenlinks: HTTP_ERROR (404)`. Сервер в фоне пережил свой шаг, `curl`
+  дождался его. Все 16 запросов — на localhost: `<link rel="canonical">` на
+  `docs.example.org` и скрипт highlight.js с cdnjs (тема mkdocs, проверено локальной
+  сборкой) `mode: internal` не трогает.
+- [Пример 3](https://github.com/as-mnt/findbrokenlinks/actions/runs/46234161311), Code
+  Scanning, на фикстуре `tests/fixtures/site`, поднятой на localhost: зелёный, анализ
+  `findbrokenlinks/try-1.0.0` — 1 результат, 7 правил, `findbrokenlinks 1.0.0`, без
+  ошибок; алерт #18 `HTTP_ERROR` на `.github/workflows/try-sarif.yml:1`.
+
+Анализ удалён через API (`confirm_delete`), алерт #18 ушёл с ним, анализов в репо нет;
+ветка `try-1.0.0` удалена, прогоны остались.
+
+Отклонения от плана:
+- Раздел «GitHub Action» — сразу после «Quick start», а не рядом с «CI integration»: для
+  1.0 это основной способ подключения.
+- В примере SARIF у `upload-sarif` нет `if: always()`: после упавшего обхода (код 3)
+  неполный отчёт закрыл бы алерты, до которых обход не дошёл. С `fail-on: never` шаг
+  падает только на кодах 2 и 3.
+- `tests/test_readme.py` — сверх плана: без него таблицы README отстанут от `action.yml`.
+
+Осталось: ревью PR (диапазон `c2fcc31..release-1.0.0`), мерж, тег `v1.0.0` на коммите из
+`main` — по отдельной команде владельца, прогон с `@v1` после релиза.
+
 ## Оценка
 
 Этап 0 — 30 мин; этап 1 — вечер; этапы 2 и 3 — вечер; этапы 4–6 — вечер. Итого 2–3 вечера.
