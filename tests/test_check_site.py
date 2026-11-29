@@ -202,3 +202,22 @@ def test_main_refuses(inputs, message, tmp_path, monkeypatch, capsys):
     assert check_site_args.main() == 2
     assert not output.exists()
     assert message in capsys.readouterr().out
+
+
+def test_inputs_as_github_sends_them():
+    # toJSON(inputs) of a live run (gh workflow run … -f depth=1
+    # -f disable-checks=ANTIBOT_BLOCKED, run 46178931307): numbers come as
+    # strings, checkboxes as booleans, empty text fields not at all.
+    inputs = {
+        "url": "https://example.com", "mode": "internal+external", "fail-on": "never",
+        "depth": "1", "max-pages": "10000", "rate-limit": "5", "concurrency": "10",
+        "timeout": "15", "max-redirects": "10", "max-body-bytes": "1048576",
+        "redirect-chain-threshold": "3", "use-sitemap": False, "ignore-robots": False,
+        "insecure": False, "soft404-probe": True, "verbose": False,
+        "disable-checks": "ANTIBOT_BLOCKED", "formats": "html,csv",
+    }
+    assert shlex.join(check_site_args.build_args(inputs)) == (
+        "--depth 1 --max-pages 10000 --rate-limit 5 --concurrency 10 --timeout 15 "
+        "--max-redirects 10 --max-body-bytes 1048576 --redirect-chain-threshold 3 "
+        "--disable-checks ANTIBOT_BLOCKED"
+    )
