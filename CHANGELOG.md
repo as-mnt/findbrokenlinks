@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Removed
+
+- Dev dependency `pytest-httpx`: no test used it, and it held the test
+  environment at httpx 0.28 while an install gets the latest 0.x.
+
 ## [1.0.0] - 2026-11-29
 
 The first public release: on PyPI, and as a GitHub Action,
