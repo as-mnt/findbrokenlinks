@@ -6,7 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-The first public release will be 1.0.0, on PyPI and as a GitHub Action.
+## [1.0.0] - 2026-11-29
+
+The first public release: on PyPI, and as a GitHub Action,
+`as-mnt/findbrokenlinks@v1`.
 
 ### Added
 
@@ -15,7 +18,9 @@ The first public release will be 1.0.0, on PyPI and as a GitHub Action.
   writes a job summary, `::error` / `::warning` annotations for the top targets
   and `grouped-json` and `sarif` reports. Outputs: `exit-code`, `errors`,
   `warnings`, `broken-targets`, `report-dir`, `sarif-file`, `summary-file`.
-  Usage documentation and the `v1` tag come with 1.0.0.
+  The README documents it, with three workflows: a published site on a
+  schedule, a documentation site built in the same job, alerts in Code
+  Scanning. `@v1` follows the latest 1.x release.
 - `grouped-json`: `issue_code_counts` in every group, how many of its findings
   carry each check code.
 - `--sarif-anchor PATH`: attach every SARIF result to line 1 of a repository
@@ -129,5 +134,6 @@ Initial implementation. Not published to PyPI.
 - Built-in soft-404 patterns for common CMSs; extra patterns with `--patterns`.
 - Exit code 1 when an error-level finding is present.
 
-[Unreleased]: https://github.com/as-mnt/findbrokenlinks/compare/de1dda6...main
+[Unreleased]: https://github.com/as-mnt/findbrokenlinks/compare/v1.0.0...main
+[1.0.0]: https://github.com/as-mnt/findbrokenlinks/compare/de1dda6...v1.0.0
 [0.1.0]: https://github.com/as-mnt/findbrokenlinks/commit/de1dda6

@@ -32,16 +32,17 @@
 - ✅ Plugin auto-discovery: новый check/reporter = файл с `@register`, `__init__.py` править не нужно
 - ✅ Makefile с целями для setup / test / lint / типовых запусков (`run-jsonl`, `run-grouped`,
   `check` = CI gate, `package` = проверка wheel)
-- ✅ 307 тестов (юнит + интеграционные на локальном Starlette и на статической фикстуре
+- ✅ 370 тестов (юнит + интеграционные на локальном Starlette и на статической фикстуре
   `tests/fixtures/site/`), все зелёные
 - ✅ GitHub Actions CI: Python 3.11/3.12/3.13 + ruff + **blocking** mypy + job `package`
   (build → `twine check --strict` → wheel в чистом venv → smoke-краул фикстуры)
 - ✅ Пакет готов к PyPI (этап 1 `docs/roadmap.md`): версия в одном месте
   (`__version__`, pyproject читает её динамически), `--version`, PEP 639-лицензия,
-  URL-ы проекта, `CHANGELOG.md`. На PyPI ещё не опубликован — первым будет 1.0.0
+  URL-ы проекта, `CHANGELOG.md`. Версия 1.0.0 — первая на PyPI, выходит тегом `v1.0.0`
 - ✅ GitHub Action (этап 4 roadmap): composite `action.yml` в корне + модуль
   `findbrokenlinks.gha`; самопроверка `.github/workflows/action.yml` на ubuntu и macos.
-  Тег `v1` и документация в README — с релизом 1.0.0
+  Документация — README, раздел «GitHub Action»: таблицы входов и выходов и три
+  workflow, их сверяет с `action.yml` `tests/test_readme.py`. Тег `v1` ставит `release.yml`
 - ✅ Опубликовано: https://github.com/as-mnt/findbrokenlinks
 
 Размер кода: ~4080 LOC по `src/findbrokenlinks` + `tests/`.
@@ -56,7 +57,7 @@ findbrokenlinks/
 ├── .github/workflows/check-site.yml    # ручной запуск (workflow_dispatch): проверить любой сайт
 ├── action.yml                          # composite GitHub Action: только установка, логика в gha.py
 ├── .gitignore
-├── CHANGELOG.md                        # Keep a Changelog; [Unreleased] станет [1.0.0]
+├── CHANGELOG.md                        # Keep a Changelog; секция версии — заметки GitHub Release
 ├── LICENSE                             # MIT
 ├── Makefile                            # setup / test / check / package / run-* / clean
 ├── README.md                           # он же long description на PyPI: только абсолютные ссылки
@@ -138,6 +139,7 @@ findbrokenlinks/
     ├── test_check_site.py              # форма check-site.yml ↔ опции и умолчания CLI
     ├── test_exit_codes.py              # 0/1/2/3 и --fail-on, batch и streaming
     ├── test_gha.py                     # action: связка action.yml ↔ gha, входы, коды, сводка
+    ├── test_readme.py                  # раздел README «GitHub Action» ↔ action.yml
     ├── test_fixture_site.py            # краул tests/fixtures/site → ровно одна ошибка
     └── test_crawler_integration.py     # end-to-end по локальному серверу
 ```
@@ -725,6 +727,11 @@ run-таргет, напр. `make run-json URL=https://site FLAGS=--insecure`).
 - **Форма `check-site.yml` со всеми опциями** — см. раздел «GitHub Action». У самого
   action-а для 1.0 отдельных входов на каждую опцию нет, остальное — через `args`
   (решение 21).
+- **Документация и 1.0.0, этап 6 roadmap.** README: установка с PyPI, бейдж PyPI, раздел
+  «GitHub Action» после «Quick start» — входы, выходы, три workflow (сайт по расписанию,
+  сайт mkdocs в том же job, алерты в Code Scanning). `tests/test_readme.py`: таблицы — ровно
+  входы и выходы `action.yml` с его умолчаниями, примеры разбираются и используют только
+  их. `__version__ = "1.0.0"`, CHANGELOG `[1.0.0]`.
 
 ## Что осталось вне первой итерации
 
