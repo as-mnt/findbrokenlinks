@@ -34,7 +34,8 @@
   `check` = CI gate, `package` = проверка wheel)
 - ✅ 370 тестов (юнит + интеграционные на локальном Starlette и на статической фикстуре
   `tests/fixtures/site/`), все зелёные
-- ✅ GitHub Actions CI: Python 3.11/3.12/3.13 + ruff + **blocking** mypy + job `package`
+- ✅ GitHub Actions CI (push и PR в `main`, раз в неделю по расписанию — на свежих зависимостях):
+  Python 3.11/3.12/3.13 + ruff + **blocking** mypy + job `package`
   (build → `twine check --strict` → wheel в чистом venv → smoke-краул фикстуры)
 - ✅ Пакет готов к PyPI (этап 1 `docs/roadmap.md`): версия в одном месте
   (`__version__`, pyproject читает её динамически), `--version`, PEP 639-лицензия,

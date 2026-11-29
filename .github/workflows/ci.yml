@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Weekly, on the latest dependencies an install would get: a new release of
+  # one of them that breaks us shows up here before users report it.
+  schedule:
+    - cron: "0 5 * * 1"  # Mondays at 05:00 UTC
 
 concurrency:
   group: ci-${{ github.ref }}
