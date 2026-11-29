@@ -38,7 +38,7 @@
   (build → `twine check --strict` → wheel в чистом venv → smoke-краул фикстуры)
 - ✅ Пакет готов к PyPI (этап 1 `docs/roadmap.md`): версия в одном месте
   (`__version__`, pyproject читает её динамически), `--version`, PEP 639-лицензия,
-  URL-ы проекта, `CHANGELOG.md`. Версия 1.0.0 — первая на PyPI, выходит тегом `v1.0.0`
+  URL-ы проекта, `CHANGELOG.md`. 1.0.0 на PyPI с 2026-11-29 (тег `v1.0.0`, `v1` → он же)
 - ✅ GitHub Action (этап 4 roadmap): composite `action.yml` в корне + модуль
   `findbrokenlinks.gha`; самопроверка `.github/workflows/action.yml` на ubuntu и macos.
   Документация — README, раздел «GitHub Action»: таблицы входов и выходов и три

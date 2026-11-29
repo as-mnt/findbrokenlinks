@@ -700,8 +700,30 @@ docs/no-such-file.md`, оба SARIF загружены `upload-sarif@v4` в ра
   падает только на кодах 2 и 3.
 - `tests/test_readme.py` — сверх плана: без него таблицы README отстанут от `action.yml`.
 
-Осталось: ревью PR (диапазон `c2fcc31..release-1.0.0`), мерж, тег `v1.0.0` на коммите из
-`main` — по отдельной команде владельца, прогон с `@v1` после релиза.
+После одобрения PR — `a8f303a`, граница `httpx<1` (решение 24); PR #1 смержен merge-коммитом
+`699ac95`, ветка удалена.
+
+### Релиз 1.0.0 (2026-11-29): выпущен
+
+Аннотированный тег `v1.0.0` на `699ac95`,
+[прогон release.yml](https://github.com/as-mnt/findbrokenlinks/actions/runs/46238413801):
+все шесть job-ов зелёные, `pypi`, `github-release` и `major-tag` — вживую впервые;
+загрузку на PyPI подтвердил владелец.
+- PyPI: https://pypi.org/project/findbrokenlinks/1.0.0/ — wheel и sdist побайтно те же, что
+  на TestPyPI (sha256 wheel `021d0462…`), описание — README с разделом «GitHub Action».
+- [GitHub Release `v1.0.0`](https://github.com/as-mnt/findbrokenlinks/releases/tag/v1.0.0):
+  заметки из CHANGELOG, файлы `dist/`. `v1` → `699ac95`.
+- `pipx install findbrokenlinks` в чистом окружении (Python 3.13): `findbrokenlinks 1.0.0`,
+  краул фикстуры — код 1, ровно `missing.html` 404.
+- [Прогон с `@v1`](https://github.com/as-mnt/findbrokenlinks/actions/runs/46239362819) —
+  первый пример README на example.com, временная ветка `try-v1` (удалена): action
+  скачан как `@v1` (`699ac95`), 0 находок, артефакт выгружен.
+
+Нашлось при проверке: pipx поставил httpx **0.29.0**, а CI гоняет тесты на 0.28.1 — dev-зависимость
+`pytest-httpx` (0.36.2 требует `httpx==0.28.*`) держит его там, хотя ни один тест её не
+использует. Весь набор (370) на httpx 0.29.0 без `pytest-httpx` проходит.
+
+Все пункты «Готово, когда» выполнены.
 
 ## Оценка
 
