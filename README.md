@@ -1,6 +1,7 @@
 # findbrokenlinks
 
 [![CI](https://github.com/as-mnt/findbrokenlinks/actions/workflows/ci.yml/badge.svg)](https://github.com/as-mnt/findbrokenlinks/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/findbrokenlinks.svg)](https://pypi.org/project/findbrokenlinks/)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/as-mnt/findbrokenlinks/blob/main/LICENSE)
 
@@ -50,17 +51,22 @@ edits needed.
   slots into CI test reports (GitHub Actions, GitLab, Jenkins). SARIF output is
   one result per check and broken target; for GitHub Code Scanning it needs
   `--sarif-anchor`, see "CI integration" below.
+- **GitHub Action**: one step that writes a job summary, annotates the top
+  broken targets and leaves a SARIF report for Code Scanning, see
+  "GitHub Action" below.
 
 ## Installation
 
-Requires Python **3.11+**. Not on PyPI yet: the first release there will be
-1.0.0. Until then, install from GitHub:
+Requires Python **3.11+**. From [PyPI](https://pypi.org/project/findbrokenlinks/):
 
 ```bash
-pipx install git+https://github.com/as-mnt/findbrokenlinks   # CLI in its own venv
+pipx install findbrokenlinks   # CLI in its own venv
 # or
-pip install git+https://github.com/as-mnt/findbrokenlinks
+pip install findbrokenlinks
 ```
+
+In GitHub Actions, the action needs no installation step: see
+[GitHub Action](https://github.com/as-mnt/findbrokenlinks#github-action).
 
 From a clone, for development:
 
@@ -107,6 +113,167 @@ make run-jsonl URL=https://example.com OUT_DIR=reports     # streaming JSONL
 make run-multi URL=https://example.com OUT_DIR=reports
 make run-json URL=https://example.com FLAGS=--insecure   # forward extra CLI flags
 ```
+
+## GitHub Action
+
+```yaml
+- uses: as-mnt/findbrokenlinks@v1
+  with:
+    url: https://docs.example.org
+```
+
+The step installs findbrokenlinks from the action's own checkout into a
+separate virtualenv (the job's Python and `PATH` are left alone) and crawls the
+site. It writes a job summary with the totals and the top broken targets,
+`::error` and `::warning` annotations for those targets, and the `grouped-json`
+and `sarif` reports. It fails when a finding reaches `fail-on`, with the CLI's
+[exit codes](https://github.com/as-mnt/findbrokenlinks#exit-codes). It runs on
+Linux and macOS runners, not on Windows.
+
+`@v1` follows the latest 1.x release. For a fixed version, give a release tag
+(`@v1.0.0`) or its commit SHA.
+
+### Inputs
+
+| Input | Default | |
+|---|---|---|
+| `url` | required | Start URL, `http://` or `https://`. |
+| `mode` | `internal+external` | `page`, `internal` or `internal+external`, as `--mode`. |
+| `fail-on` | `error` | Lowest severity that fails the step: `error`, `warning` or `never`. |
+| `formats` | | Extra report formats, comma- or space-separated (`csv`, `html`, `junit`, …). `grouped-json` and `sarif` are always written. |
+| `args` | | Other CLI options, split the way a shell splits words (no variable expansion), e.g. `--depth 3 --rate-limit 2`. The options the inputs set are refused: `--format`, `--output`, `--output-dir`, `--mode`, `--fail-on`, `--sarif-anchor`. |
+| `output-dir` | a new directory | Directory for the reports; `{host}`, `{date}`, `{time}` and `{ts}` are expanded. By default each run gets a new one, `$RUNNER_TEMP/findbrokenlinks/<host>` (then `<host>-2`, …). In a directory given here, the reports an earlier run left there, of any format, and its `summary.md` are removed first; other files stay. So do not give the repository root (`.`): its `summary.md` would be removed too. |
+| `sarif-anchor` | the workflow's file | Repository file, relative to its root, that every SARIF result is attached to (at line 1) for Code Scanning, e.g. `mkdocs.yml`. By default, the file of the workflow that runs the action. |
+| `python-version` | `3.12` | Python for the action's own virtualenv. |
+| `summary` | `true` | Write the job summary. `summary.md` in `report-dir` is written either way. |
+| `annotations` | `true` | Annotate the top targets. |
+| `max-annotations` | `10` | How many targets to annotate at most. GitHub keeps 10 error and 10 warning annotations per step, so more than 20 changes nothing. |
+
+### Outputs
+
+| Output | |
+|---|---|
+| `exit-code` | `0`, `1`, `2` or `3`, the CLI's exit code. |
+| `errors` | Number of error-level findings (links on pages). Empty when no report was written. |
+| `warnings` | Number of warning-level findings. Empty when no report was written. |
+| `broken-targets` | Number of distinct final URLs with an error. Empty when no report was written. |
+| `report-dir` | Absolute path of the report directory, for `actions/upload-artifact`. |
+| `sarif-file` | The SARIF report, for `github/codeql-action/upload-sarif`. Empty when not written. |
+| `summary-file` | `summary.md`, the job summary as a file (for a pull request comment, say). |
+
+### Examples
+
+#### A published site, every week
+
+```yaml
+name: Links
+on:
+  schedule:
+    - cron: "0 6 * * 1"  # Mondays at 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: as-mnt/findbrokenlinks@v1
+        id: links
+        with:
+          url: https://docs.example.org
+          formats: html
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.links.outputs.report-dir != ''
+        with:
+          name: link-report
+          path: ${{ steps.links.outputs.report-dir }}
+```
+
+No checkout: the action does not read the repository. A broken link fails the
+run, and GitHub notifies whoever last changed the `schedule`. The reports, the
+HTML one among them, are an artifact of the run. In a public repository GitHub
+turns scheduled workflows off after 60 days without activity in it.
+
+#### A documentation site built in the same job
+
+```yaml
+name: Docs
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install mkdocs
+      - run: mkdocs build
+      - name: Serve the site
+        run: |
+          python -m http.server 8000 --directory site &
+          curl --silent --retry 10 --retry-connrefused --retry-delay 1 \
+            --output /dev/null http://localhost:8000/
+      - uses: as-mnt/findbrokenlinks@v1
+        with:
+          url: http://localhost:8000/
+          mode: internal
+```
+
+The server started in the background keeps running for the steps after it;
+`curl` waits until it answers. `mode: internal` checks the site's own pages and
+links and leaves external ones to the weekly run: a pull request should not fail
+because another site is down. It also leaves alone the links to the published
+site, such as `<link rel="canonical">` with `site_url` set in `mkdocs.yml`: a
+page new in the pull request is not published yet.
+
+#### Alerts in Code Scanning
+
+```yaml
+name: Links
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: as-mnt/findbrokenlinks@v1
+        id: links
+        with:
+          url: https://docs.example.org
+          fail-on: never
+      - uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: ${{ steps.links.outputs.sarif-file }}
+          category: findbrokenlinks/docs.example.org
+```
+
+Each check and broken target is one alert, attached to line 1 of the workflow
+file (or of `sarif-anchor`); the message has the URL and a sample of the pages
+that link to it. An alert stays the same alert from run to run and is closed by
+the first run that no longer finds it. `fail-on: never` keeps the run green, the
+alerts being the result; the step still fails when the crawl does (exit code 3),
+and then the upload is skipped: a partial report would close alerts it did not
+get to. `category` keeps these results apart from other analyses, CodeQL's for
+one; give each site its own. Code Scanning is free for public repositories; a
+private one needs GitHub Code Security.
 
 ## CLI reference
 
@@ -350,10 +517,10 @@ redirect chains, redirects to the home page, both soft-404 detectors and an
 incomplete TLS certificate chain. `--fail-on never` keeps the job green and
 leaves the verdict to the report.
 
-A basic GitHub Actions step is enough:
+On any CI, the CLI and its exit code are enough. In GitHub Actions, say:
 
 ```yaml
-- run: pip install git+https://github.com/as-mnt/findbrokenlinks
+- run: pip install findbrokenlinks
 - run: findbrokenlinks https://your-site.example --mode internal+external \
        --format junit -o link-check.xml
 - uses: mikepenz/action-junit-report@v4
@@ -371,7 +538,8 @@ repository file (`SARIF URI scheme "https" did not match the checkout URI scheme
 check and broken target, so a dead link in a site-wide footer is one alert, not
 one per page. An alert keeps its identity from run to run through a fingerprint
 of the check and the target: the message, the anchor file and its first line may
-change. A complete workflow comes with the GitHub Action documentation.
+change. The GitHub Action does this by default, see
+[Alerts in Code Scanning](https://github.com/as-mnt/findbrokenlinks#alerts-in-code-scanning).
 
 ## Documentation
 
